@@ -69,6 +69,9 @@ protected:
 	DECLARE_MESSAGE_MAP()
 	HGLRC m_hRC;
 
+	// Texture size limit warning flag
+	BOOL m_warnedTexLimit;
+
 public:
 	afx_msg BOOL PreCreateWindow(CREATESTRUCT& cs);
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);

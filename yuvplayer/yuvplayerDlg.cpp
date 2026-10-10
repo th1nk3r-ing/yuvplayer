@@ -37,6 +37,7 @@
 
 #include "SizeDialog.h"
 #include "GoDialog.h"
+#include "AboutDialog.h"
 
 #include <math.h>
 #include <io.h>
@@ -188,6 +189,7 @@ BEGIN_MESSAGE_MAP(CyuvplayerDlg, CDialog)
 	ON_COMMAND(ID_OPEN, &CyuvplayerDlg::OnOpen)
 	ON_COMMAND(ID_FILE_RELOAD, &CyuvplayerDlg::OnFileReload)
 	ON_COMMAND(ID_FILE_EXIT, &CyuvplayerDlg::OnFileExit)
+	ON_COMMAND(ID_HELP_ABOUT, &CyuvplayerDlg::OnHelpAbout)
 
 	ON_COMMAND_RANGE(ID_SIZE_START,  ID_SIZE_END,  OnSizeChange)
 	ON_COMMAND_RANGE(ID_COLOR_START, ID_COLOR_END, OnColor)
@@ -304,28 +306,9 @@ void CyuvplayerDlg::Resize(int width, int height)
 	for( t_width = 2  ; t_width  < width  ; t_width  *= 2 );
 	for( t_height = 2 ; t_height < height ; t_height *= 2 );
 
-	if( y != NULL ) delete y;
-	if( u != NULL ) delete u;
-	if( v != NULL ) delete v;
+	// (Re)allocate all frame buffers with exact sizes for the new geometry/format
+	AllocBuffers();
 
-	if( rgba != NULL ) delete rgba;
-	if( misc != NULL ) delete misc;
-	
-	if( segment != NULL) delete segment;
-
-	y = new unsigned char[width*height*2];
-	u = new unsigned char[width*height*2];
-	v = new unsigned char[width*height*2];
-	
-	rgba    = new unsigned char[t_width*t_height*4];
-	segment = new unsigned char[t_width*t_height*4];
-	
-	// reset alpha value to 255
-	memset( rgba, 255, sizeof(unsigned char)*t_width*t_height*4 );
-
-	// used for NV12, NV21, UYVY, RGB32, RGB24, RGB16
-	misc = new unsigned char[width*height*4];
-	
 	UpdateParameter();
 	OpenGLView->SetParam( t_width, t_height, ratio);
 	
@@ -658,23 +641,16 @@ void CyuvplayerDlg::OnColor(UINT nID )
 			m_color = YYY;
 			
 	}
+	AllocBuffers();
 	UpdateParameter();
 	LoadFrame();
 
 }
 
-void CyuvplayerDlg::UpdateParameter()
+// Compute frame_size_y / frame_size_uv / frame_size for the current geometry
+// and color format. Has no file dependency, safe to call at any time.
+void CyuvplayerDlg::ComputeFrameSizes(void)
 {
-	__int64 size;
-
-	if( fd < 0 ){
-		count = 0;
-		return;
-	}
-
-	_lseeki64( fd, 0, SEEK_END );
-	size = _telli64(fd);
-
 	frame_size_y = width*height;
 	if (m_color == YUV444 || m_color == PACKED_YUV444)
 		frame_size_uv = width*height;
@@ -699,6 +675,84 @@ void CyuvplayerDlg::UpdateParameter()
 		frame_size = frame_size_y*2;
 	else 
 		frame_size = frame_size_y + 2*frame_size_uv;
+}
+
+// (Re)allocate frame buffers with exact sizes for the current geometry & format.
+// Keeps memory usage minimal (important for 32-bit builds and wide images
+// such as 16384x1548, where oversized buffers cause "out of memory").
+void CyuvplayerDlg::AllocBuffers(void)
+{
+	// Release old buffers
+	if( y != NULL ) { delete[] y; y = NULL; }
+	if( u != NULL ) { delete[] u; u = NULL; }
+	if( v != NULL ) { delete[] v; v = NULL; }
+	if( rgba != NULL ) { delete[] rgba; rgba = NULL; }
+	if( segment != NULL ) { delete[] segment; segment = NULL; }
+	if( misc != NULL ) { delete[] misc; misc = NULL; }
+
+	ComputeFrameSizes();
+
+	// Buffer sizes are computed in 64-bit so the multiplications below cannot
+	// overflow int on very large frames; new[]/memset still take a size_t.
+	// Y plane: exactly the size LoadFrame() reads for this format
+	__int64 y_size = frame_size_y;
+	if( y_size < 1 ) y_size = 1;
+
+	// U/V planes: cover both the loaded chroma data and the RGB->YUV
+	// export path, which writes up to width*height samples per plane
+	__int64 uv_size = frame_size_uv;
+	if( uv_size < (__int64)width*height ) uv_size = (__int64)width*height;
+	if( uv_size < 1 ) uv_size = 1;
+
+	y = new unsigned char[(size_t)y_size];
+	u = new unsigned char[(size_t)uv_size];
+	v = new unsigned char[(size_t)uv_size];
+
+	// misc buffer: enough for the largest amount LoadFrame() reads into it
+	// for this format. Sized in 64-bit to avoid overflow on large frames.
+	__int64 misc_size;
+	if (m_color == RGB32)
+		misc_size = (__int64)width*height*4;
+	else if (m_color == RGB24 || m_color == PACKED_YUV444)
+		misc_size = (__int64)width*height*3;
+	else if (m_color == RGB16 || m_color == UYVY || m_color == YUYV)
+		misc_size = (__int64)width*height*2;
+	else if (m_color == NV12 || m_color == NV21 || m_color == YUV420_P010) {
+		// Semi-planar: LoadFrame() reads the interleaved UV data into misc as
+		// frame_size_y/2 bytes. Take the larger of that and the UV-plane size
+		// as a defensive upper bound, so the buffer stays correct even if the
+		// sizing logic above changes later.
+		__int64 uv_bytes   = (__int64)2*frame_size_uv;
+		__int64 read_bytes = (__int64)frame_size_y/2;
+		misc_size = uv_bytes > read_bytes ? uv_bytes : read_bytes;
+	}
+	else
+		misc_size = 1;                 // planar formats don't use misc
+
+	misc = new unsigned char[(size_t)misc_size];
+
+	// RGBA texture buffer + segment overlay (power-of-two texture size)
+	__int64 tex_size = (__int64)t_width*t_height*4;
+	rgba    = new unsigned char[(size_t)tex_size];
+	segment = new unsigned char[(size_t)tex_size];
+
+	// reset alpha value to 255
+	memset( rgba, 255, (size_t)tex_size );
+}
+
+void CyuvplayerDlg::UpdateParameter()
+{
+	__int64 size;
+
+	if( fd < 0 ){
+		count = 0;
+		return;
+	}
+
+	_lseeki64( fd, 0, SEEK_END );
+	size = _telli64(fd);
+
+	ComputeFrameSizes();
 
 	count = (int)(size / frame_size);
 
@@ -1111,6 +1165,13 @@ void CyuvplayerDlg::OnFileExit()
 	OnOK();
 }
 
+// ========== About dialog: version / git info / build date ==========
+void CyuvplayerDlg::OnHelpAbout()
+{
+	CAboutDialog dlg(this);
+	dlg.DoModal();
+}
+
 BOOL CyuvplayerDlg::PreTranslateMessage(MSG* pMsg) 
 {
 	if(pMsg->message == WM_KEYDOWN){
@@ -1219,12 +1280,13 @@ void CyuvplayerDlg::OnDestroy()
 	// TODO: Add your message handler code here
 	delete customDlg;
 
-	if( y != NULL ) delete y;
-	if( u != NULL ) delete u;
-	if( v != NULL ) delete v;
+	if( y != NULL ) delete[] y;
+	if( u != NULL ) delete[] u;
+	if( v != NULL ) delete[] v;
 	
-	if( rgba != NULL ) delete rgba;
-	if( misc != NULL ) delete misc;
+	if( rgba != NULL ) delete[] rgba;
+	if( segment != NULL ) delete[] segment;
+	if( misc != NULL ) delete[] misc;
 
 	if( fd > -1 ) _close(fd);
 }

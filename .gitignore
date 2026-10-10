@@ -4,3 +4,6 @@ Debug/
 UpgradeLog.htm
 yuvplayer/Debug/
 yuvplayer/yuvplayer.vcxproj.user
+yuvplayer/git_version.h
+*.yuv
+*.raw
