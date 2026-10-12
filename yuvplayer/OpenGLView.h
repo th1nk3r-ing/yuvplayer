@@ -69,8 +69,7 @@ protected:
 	DECLARE_MESSAGE_MAP()
 	HGLRC m_hRC;
 
-	// Texture size limit warning flag
-	BOOL m_warnedTexLimit;
+	BOOL m_warnedTexLimit;   // set after warning once about the texture size limit
 
 public:
 	afx_msg BOOL PreCreateWindow(CREATESTRUCT& cs);

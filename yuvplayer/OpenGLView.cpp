@@ -51,7 +51,6 @@ COpenGLView::COpenGLView()
 
 	ratio = 1.0;
 
-	// Texture size limit warning flag
 	m_warnedTexLimit = FALSE;
 }
 
@@ -195,6 +194,9 @@ void COpenGLView::OnSize(UINT nType, int cx, int cy)
 	CView::OnSize(nType, cx, cy);
 
 	// TODO: Add your message handler code here
+	if (cx <= 0 || cy <= 0)
+		return;   // minimized: glOrtho would divide by zero
+
 	glViewport( 0, 0, cx, cy );
 	
     glMatrixMode(GL_PROJECTION);	// set projection matrix current matrix
@@ -231,16 +233,15 @@ void COpenGLView::SetParam(int width, int height, float ratio)
 void COpenGLView::LoadTexture(unsigned char* rgba)
 {
 
-	// Check GPU maximum texture size to avoid driver-level failures
-	// (e.g. 16384-wide images on GPUs limited to 8192)
+	// Bail out (with one warning) if the image exceeds GL_MAX_TEXTURE_SIZE
 	GLint maxTexSize = 0;
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
 	if (maxTexSize > 0 && (t_width > maxTexSize || t_height > maxTexSize)) {
 		if (!m_warnedTexLimit) {
 			m_warnedTexLimit = TRUE;
 			wchar_t msg[256];
-			wsprintf(msg, L"Image texture (%d x %d) exceeds the GPU maximum texture size (%d x %d).\n\n"
-				L"Please reduce the image size (Size -> Custom).",
+			wsprintf(msg, L"Image (%d x %d) is larger than the GPU limit (%d x %d).\n\n"
+				L"Please choose a smaller size from the Size menu.",
 				t_width, t_height, (int)maxTexSize, (int)maxTexSize);
 			AfxMessageBox(msg, MB_OK | MB_ICONERROR);
 		}
@@ -260,7 +261,10 @@ void COpenGLView::LoadTexture(unsigned char* rgba)
 
 void COpenGLView::LoadSegmentTexture(unsigned char* segment)
 {
-
+	GLint maxTexSize = 0;
+	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+	if (maxTexSize > 0 && (t_width > maxTexSize || t_height > maxTexSize))
+		return;
 	glBindTexture(GL_TEXTURE_2D, texture[1] );
 	if( loaded[1] )
 		glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, t_width, t_height, GL_RGBA, GL_UNSIGNED_BYTE, segment );

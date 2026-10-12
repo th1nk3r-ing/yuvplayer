@@ -306,7 +306,6 @@ void CyuvplayerDlg::Resize(int width, int height)
 	for( t_width = 2  ; t_width  < width  ; t_width  *= 2 );
 	for( t_height = 2 ; t_height < height ; t_height *= 2 );
 
-	// (Re)allocate all frame buffers with exact sizes for the new geometry/format
 	AllocBuffers();
 
 	UpdateParameter();
@@ -647,8 +646,7 @@ void CyuvplayerDlg::OnColor(UINT nID )
 
 }
 
-// Compute frame_size_y / frame_size_uv / frame_size for the current geometry
-// and color format. Has no file dependency, safe to call at any time.
+// Compute frame_size_y / frame_size_uv / frame_size for the current geometry and color format.
 void CyuvplayerDlg::ComputeFrameSizes(void)
 {
 	frame_size_y = width*height;
@@ -677,9 +675,7 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size = frame_size_y + 2*frame_size_uv;
 }
 
-// (Re)allocate frame buffers with exact sizes for the current geometry & format.
-// Keeps memory usage minimal (important for 32-bit builds and wide images
-// such as 16384x1548, where oversized buffers cause "out of memory").
+// (Re)allocate frame buffers with exact sizes; keeps 32-bit memory use minimal.
 void CyuvplayerDlg::AllocBuffers(void)
 {
 	// Release old buffers
@@ -692,8 +688,7 @@ void CyuvplayerDlg::AllocBuffers(void)
 
 	ComputeFrameSizes();
 
-	// Buffer sizes are computed in 64-bit so the multiplications below cannot
-	// overflow int on very large frames; new[]/memset still take a size_t.
+	// __int64 sizes so the multiplications below cannot overflow int on large frames.
 	// Y plane: exactly the size LoadFrame() reads for this format
 	__int64 y_size = frame_size_y;
 	if( y_size < 1 ) y_size = 1;
@@ -708,20 +703,19 @@ void CyuvplayerDlg::AllocBuffers(void)
 	u = new unsigned char[(size_t)uv_size];
 	v = new unsigned char[(size_t)uv_size];
 
-	// misc buffer: enough for the largest amount LoadFrame() reads into it
-	// for this format. Sized in 64-bit to avoid overflow on large frames.
+	// misc: largest amount LoadFrame() reads for this format
 	__int64 misc_size;
 	if (m_color == RGB32)
 		misc_size = (__int64)width*height*4;
 	else if (m_color == RGB24 || m_color == PACKED_YUV444)
 		misc_size = (__int64)width*height*3;
-	else if (m_color == RGB16 || m_color == UYVY || m_color == YUYV)
+	else if (m_color == RGB16)
 		misc_size = (__int64)width*height*2;
+	else if (m_color == UYVY || m_color == YUYV)
+		misc_size = (__int64)((width+1)/2)*4*height;   // 4 bytes per pixel pair
 	else if (m_color == NV12 || m_color == NV21 || m_color == YUV420_P010) {
-		// Semi-planar: LoadFrame() reads the interleaved UV data into misc as
-		// frame_size_y/2 bytes. Take the larger of that and the UV-plane size
-		// as a defensive upper bound, so the buffer stays correct even if the
-		// sizing logic above changes later.
+		// Semi-planar: interleaved UV is read as frame_size_y/2 bytes; take the
+		// larger of that and the UV plane size as the upper bound.
 		__int64 uv_bytes   = (__int64)2*frame_size_uv;
 		__int64 read_bytes = (__int64)frame_size_y/2;
 		misc_size = uv_bytes > read_bytes ? uv_bytes : read_bytes;
@@ -1165,7 +1159,7 @@ void CyuvplayerDlg::OnFileExit()
 	OnOK();
 }
 
-// ========== About dialog: version / git info / build date ==========
+// About dialog
 void CyuvplayerDlg::OnHelpAbout()
 {
 	CAboutDialog dlg(this);
@@ -1494,6 +1488,9 @@ bool CyuvplayerDlg::_TryParseResolution(const wchar_t* text, int& w, int& h)
 		return false;
 
 	if (width <= 0 || height <= 0)
+		return false;
+
+	if (width > 8192 || height > 8192)   // keep width*height within int range
 		return false;
 
 	w = width;

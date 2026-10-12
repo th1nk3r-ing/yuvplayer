@@ -98,10 +98,7 @@
 
 #define ID_HELP_ABOUT                  40160
 
-// ============================================================
-// Version - single source of truth
-// (used by the VERSIONINFO resource and the About dialog)
-// ============================================================
+// App version / tagline (single source of truth for VERSIONINFO and the About dialog)
 #define YUVPLAYER_VER_MAJOR            2
 #define YUVPLAYER_VER_MINOR            6
 #define YUVPLAYER_VER_PATCH            2
