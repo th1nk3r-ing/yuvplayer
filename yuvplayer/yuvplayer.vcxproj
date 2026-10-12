@@ -55,7 +55,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <PreBuildEvent>
-      <Command>call "$(ProjectDir)..\tools\gen_git_version.cmd" "$(ProjectDir)git_version.h"</Command>
+      <Command>call "$(SolutionDir)tools\gen_git_version.cmd" "$(ProjectDir)git_version.h"</Command>
       <Message>Generating git_version.h (git commit hash)</Message>
     </PreBuildEvent>
     <Midl>
@@ -90,7 +90,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <PreBuildEvent>
-      <Command>call "$(ProjectDir)..\tools\gen_git_version.cmd" "$(ProjectDir)git_version.h"</Command>
+      <Command>call "$(SolutionDir)tools\gen_git_version.cmd" "$(ProjectDir)git_version.h"</Command>
       <Message>Generating git_version.h (git commit hash)</Message>
     </PreBuildEvent>
     <Midl>

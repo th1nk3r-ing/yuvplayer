@@ -55,6 +55,7 @@ BOOL CAboutDialog::OnInitDialog()
 {
 	CDialog::OnInitDialog();
 
+	// Fill in version / git build info
 	SetDlgItemText(IDC_ABOUT_VERSION, L"yuvplayer " L"" YUVPLAYER_VER_STR);
 	SetDlgItemText(IDC_ABOUT_COMMIT,  L"Git commit: " L"" GIT_COMMIT_HASH);
 	SetDlgItemText(IDC_ABOUT_DATE,    L"Build date: " L"" __DATE__ L" " L"" __TIME__);
@@ -66,9 +67,10 @@ BOOL CAboutDialog::OnInitDialog()
 		m_repoUrl = m_repoUrl.Left(m_repoUrl.GetLength() - 4);
 	SetDlgItemText(IDC_ABOUT_REPO, m_repoUrl);
 
-	LOGFONT lf = {0};
+	// Fonts: large semibold title, underlined link, italic tagline
+	LOGFONT lf;
 	if (GetFont() != NULL)
-		GetFont()->GetLogFont(&lf);           // base font from the dialog template
+		GetFont()->GetLogFont(&lf);           // base font from dialog template (Segoe UI 9)
 	else
 		::GetObject(::GetStockObject(DEFAULT_GUI_FONT), sizeof(lf), &lf);
 
@@ -76,18 +78,20 @@ BOOL CAboutDialog::OnInitDialog()
 	int dpiY = ::GetDeviceCaps(hdc, LOGPIXELSY);
 	::ReleaseDC(m_hWnd, hdc);
 
+	// Title: ~13pt semibold
 	LOGFONT lfTitle = lf;
 	lfTitle.lfHeight = -::MulDiv(13, dpiY, 72);
 	lfTitle.lfWeight = FW_SEMIBOLD;
 	m_titleFont.CreateFontIndirect(&lfTitle);
 	GetDlgItem(IDC_ABOUT_VERSION)->SetFont(&m_titleFont);
 
-	// Link: underlined; colored in OnCtlColor
+	// Link: same size, underlined (colored link-blue in OnCtlColor)
 	LOGFONT lfLink = lf;
 	lfLink.lfUnderline = TRUE;
 	m_linkFont.CreateFontIndirect(&lfLink);
 	GetDlgItem(IDC_ABOUT_REPO)->SetFont(&m_linkFont);
 
+	// Tagline: italic (colored gray in OnCtlColor)
 	LOGFONT lfTag = lf;
 	lfTag.lfItalic = TRUE;
 	m_taglineFont.CreateFontIndirect(&lfTag);
@@ -100,6 +104,7 @@ HBRUSH CAboutDialog::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 {
 	HBRUSH hbr = CDialog::OnCtlColor(pDC, pWnd, nCtlColor);
 
+	// Link blue for the repo, muted gray for the tagline
 	if (pWnd->GetDlgCtrlID() == IDC_ABOUT_REPO)
 		pDC->SetTextColor(RGB(0, 102, 204));
 	else if (pWnd->GetDlgCtrlID() == IDC_ABOUT_TAGLINE)
@@ -110,7 +115,8 @@ HBRUSH CAboutDialog::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 
 BOOL CAboutDialog::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 {
-	if (nHitTest == HTCLIENT && m_repoUrl.Left(4).CompareNoCase(L"http") == 0) {
+	// Hand cursor while hovering over the repository link
+	if (nHitTest == HTCLIENT) {
 		CPoint pt;
 		::GetCursorPos(&pt);
 		CWnd* link = GetDlgItem(IDC_ABOUT_REPO);
@@ -129,8 +135,6 @@ BOOL CAboutDialog::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 void CAboutDialog::OnClickedRepo()
 {
 	// Open the repository in the default browser
-	if (m_repoUrl.Left(4).CompareNoCase(L"http") != 0)
-		return;
-	if ((INT_PTR)::ShellExecute(NULL, L"open", m_repoUrl, NULL, NULL, SW_SHOWNORMAL) <= 32)
-		AfxMessageBox(L"Could not open the repository link in a browser.", MB_OK | MB_ICONWARNING);
+	if (!m_repoUrl.IsEmpty() && m_repoUrl.CompareNoCase(L"unknown") != 0)
+		::ShellExecute(NULL, L"open", m_repoUrl, NULL, NULL, SW_SHOWNORMAL);
 }
