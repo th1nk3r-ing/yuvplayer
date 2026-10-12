@@ -99,7 +99,9 @@
 #define ID_SIZE_QCIF                    40149
 #define ID_SIZE_192X256                 40150
 #define ID_SIZE_CUSTOM                  40151
-#define ID_SIZE_END                     40151
+#define ID_SIZE_PHONE_FHD1              40152
+#define ID_SIZE_PHONE_FHD2              40153
+#define ID_SIZE_END                     40153
 
 #define ID_ZOOM_START                   40040
 #define ID_ZOOM_41                      40040

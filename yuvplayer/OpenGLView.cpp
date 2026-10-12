@@ -258,22 +258,6 @@ void COpenGLView::LoadTexture(unsigned char* rgba)
 	}
 	m_warnedTexLimit = FALSE;
 
-	// Bail out (with one warning) if the image exceeds GL_MAX_TEXTURE_SIZE
-	GLint maxTexSize = 0;
-	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
-	if (maxTexSize > 0 && (t_width > maxTexSize || t_height > maxTexSize)) {
-		if (!m_warnedTexLimit) {
-			m_warnedTexLimit = TRUE;
-			wchar_t msg[256];
-			wsprintf(msg, L"Image (%d x %d) is larger than the GPU limit (%d x %d).\n\n"
-				L"Please choose a smaller size from the Size menu.",
-				t_width, t_height, (int)maxTexSize, (int)maxTexSize);
-			AfxMessageBox(msg, MB_OK | MB_ICONERROR);
-		}
-		return;
-	}
-	m_warnedTexLimit = FALSE;
-
 	glBindTexture(GL_TEXTURE_2D, texture[0] );
 	if( loaded[0] )
 		glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, t_width, t_height, GL_RGBA, GL_UNSIGNED_BYTE, rgba );

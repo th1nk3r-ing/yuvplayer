@@ -57,6 +57,18 @@
 #	define REGEX_BUF_SIZE 10
 #endif
 
+// _read()/_write() accept only a 32-bit count. Buffers larger than that
+// cannot be handled by a single call anyway (and are refused at allocation
+// time on 32-bit builds); clamp instead of silently truncating __int64.
+static unsigned int clamp_read_count(__int64 n)
+{
+	if (n < 0)
+		return 0;
+	if (n > (__int64)0xFFFFFFFF)
+		return 0xFFFFFFFF;
+	return (unsigned int)n;
+}
+
 typedef struct
 {
 	wchar_t* string;
@@ -70,8 +82,8 @@ typedef struct
 
 #ifdef SUPPORT_PCRE
 static const size_info_t size_info[] = {
-	{ L"8K", 7680, 4320, ID_SIZE_8KUHD },
-	{ L"4K", 3840, 2160, ID_SIZE_4KUHD },
+	{ L"8K", 7680, 4320, ID_SIZE_8K },
+	{ L"4K", 3840, 2160, ID_SIZE_4K },
 	{ L"1440p", 2560, 1440, ID_SIZE_WQHD },
 	{ L"1080p", 1920, 1080, ID_SIZE_FHD },
 	{ L"720p", 1280, 720, ID_SIZE_HD },
@@ -319,6 +331,8 @@ void CyuvplayerDlg::Resize(int width, int height)
 	for( t_height = 2 ; t_height < height ; t_height *= 2 );
 
 	// (Re)allocate all frame buffers with exact sizes for the new geometry/format
+	// (on failure it shows its own message box and leaves buffers NULL;
+	// UpdateParameter()/LoadFrame() then degrade gracefully)
 	AllocBuffers();
 
 	UpdateParameter();
@@ -830,9 +844,12 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== Packed YUV422: UYVY ==========
 	else if (m_color == UYVY) {
-		src = misc;
+		// Row stride in misc is ceil(width/2)*4: reset src per row so odd
+		// widths keep gathering from the row's own data (see LoadPacked422).
+		const __int64 row_bytes = (__int64)((width+1)/2)*4;
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
+			src = misc + (__int64)j*row_bytes;   // j is the real row number (flip-safe)
 			for (i = 0; i < width; i += 2) {
 				U = src[0];  Y = src[1];  V = src[2];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
@@ -851,9 +868,10 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== Packed YUV422: YUYV ==========
 	else if (m_color == YUYV) {
-		src = misc;
+		const __int64 row_bytes = (__int64)((width+1)/2)*4;
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
+			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
 				Y = src[0];  U = src[1];  V = src[3];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
@@ -872,9 +890,10 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== Packed YUV422: YVYU ==========
 	else if (m_color == YVYU) {
-		src = misc;
+		const __int64 row_bytes = (__int64)((width+1)/2)*4;
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
+			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
 				Y = src[0];  V = src[1];  U = src[3];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
@@ -893,9 +912,10 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== Packed YUV422: VYUY ==========
 	else if (m_color == VYUY) {
-		src = misc;
+		const __int64 row_bytes = (__int64)((width+1)/2)*4;
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
+			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
 				V = src[0];  Y = src[1];  U = src[2];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
@@ -1356,20 +1376,20 @@ void CyuvplayerDlg::OnColor(UINT nID )
 // and color format. Has no file dependency, safe to call at any time.
 void CyuvplayerDlg::ComputeFrameSizes(void)
 {
-	frame_size_y = width*height;
+	frame_size_y = (__int64)width*height;
 
 	// UV stride and size based on chroma subsampling
 	if (m_color == YUV444 || m_color == PACKED_YUV444 || m_color == YUV444_10LE || m_color == YUV444_10BE
 		|| m_color == NV24 || m_color == NV42)
-		frame_size_uv = width*height;
+		frame_size_uv = (__int64)width*height;
 	else if (m_color == YUV422 || m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY
 		|| m_color == NV16 || m_color == NV61)
-		frame_size_uv = ((width+1)>>1)*height;
+		frame_size_uv = (__int64)((width+1)>>1)*height;
 	else if (m_color == YUV420 || m_color == YV12 || m_color == NV12 || m_color == NV21 
 			|| m_color == YUV420_10LE || m_color == YUV420_10BE
 			|| m_color == YUV420_12LE || m_color == YUV420_12BE
 			|| m_color == YUV420_16LE || m_color == YUV420_16BE)
-		frame_size_uv = ((width+1)>>1) * ((height+1)>>1);
+		frame_size_uv = (__int64)((width+1)>>1) * ((height+1)>>1);
 	else 
 		frame_size_uv = 0;
 
@@ -1384,7 +1404,8 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size_uv *= 2;
 	}
 
-	// Frame size in bytes
+	// Frame size in bytes. Keep every multiplication in 64-bit so large
+	// sizes (up to 32768) cannot overflow like the old int math did.
 	if (m_color == RGB32 || m_color == BGR32)
 		frame_size = frame_size_y*4;
 	else if (m_color == RGB24 || m_color == BGR24)
@@ -1399,10 +1420,27 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size = frame_size_y + 2*frame_size_uv;
 }
 
+// Show why an allocation was refused / failed.
+void CyuvplayerDlg::report_alloc_error(bool tex_overflow)
+{
+	wchar_t msg[512];
+	if (tex_overflow)
+		wsprintf(msg,
+			L"Allocation for this size exceeds the 32-bit process limit (4 GB).\n\n"
+			L"Reduce the image size (Size -> Custom).");
+	else
+		wsprintf(msg,
+			L"Out of memory allocating frame buffers.\n\n"
+			L"Reduce the image size (Size -> Custom) or free some memory.");
+	AfxMessageBox(msg, MB_OK | MB_ICONERROR);
+}
+
 // (Re)allocate frame buffers with exact sizes for the current geometry & format.
 // Keeps memory usage minimal (important for 32-bit builds and wide images
 // such as 16384x1548, where oversized buffers cause "out of memory").
-void CyuvplayerDlg::AllocBuffers(void)
+// All-or-nothing: buffers are committed only when every allocation succeeds,
+// otherwise all pointers end up NULL (LoadFrame() checks this).
+bool CyuvplayerDlg::AllocBuffers(void)
 {
 	// Release old buffers
 	if( y != NULL ) { delete[] y; y = NULL; }
@@ -1415,46 +1453,103 @@ void CyuvplayerDlg::AllocBuffers(void)
 	ComputeFrameSizes();
 
 	// Y plane: exactly the size LoadFrame() reads for this format
-	int y_size = frame_size_y;
+	__int64 y_size = frame_size_y;
 	if( y_size < 1 ) y_size = 1;
 
 	// U/V planes: cover both the loaded chroma data and the RGB->YUV
 	// export path, which writes up to width*height samples per plane
-	int uv_size = frame_size_uv;
-	if( uv_size < width*height ) uv_size = width*height;
+	__int64 uv_size = frame_size_uv;
+	if( uv_size < (__int64)width*height ) uv_size = (__int64)width*height;
 	if( uv_size < 1 ) uv_size = 1;
 
-	y = new unsigned char[y_size];
-	u = new unsigned char[uv_size];
-	v = new unsigned char[uv_size];
+	// Guard against 32-bit size_t truncation: on Win32 builds size_t is
+	// 32 bits, so casting anything above 4 GB-1 to size_t silently yields
+	// a small (often zero) size and the following writes corrupt the heap.
+	// Fail cleanly instead. Win64 builds have no such limit here.
+#ifdef _WIN64
+	const __int64 ALLOC_MAX = (__int64)0x7FFFFFFFFFFFFFFF;
+#else
+	const __int64 ALLOC_MAX = (__int64)0xFFFFFFFF;
+#endif
+	if (y_size > ALLOC_MAX || uv_size > ALLOC_MAX
+		|| (__int64)t_width*t_height*4 > ALLOC_MAX)
+	{
+		report_alloc_error(true);
+		return false;
+	}
 
-	// misc buffer: exact max bytes LoadFrame() reads into it for this format
-	int misc_size;
+	// misc buffer: exact max bytes LoadFrame()/yuv2rgb() touch for this format.
+	// Use 64-bit math so large sizes (up to 32768x32768) do not overflow int.
+	__int64 misc_size;
 	if (m_color == RGB32 || m_color == BGR32)
-		misc_size = width*height*4;
+		misc_size = (__int64)width*height*4;
 	else if (m_color == RGB24 || m_color == BGR24 || m_color == PACKED_YUV444)
-		misc_size = width*height*3;
-	else if (m_color == RGB16 || m_color == BGR16 || m_color == RGB555 || m_color == BGR555 || m_color == RGBA5551
-		  || m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY)
-		misc_size = width*height*2;
+		misc_size = (__int64)width*height*3;
+	else if (m_color == RGB16 || m_color == BGR16 || m_color == RGB555 || m_color == BGR555 || m_color == RGBA5551)
+		misc_size = (__int64)width*height*2;
+	else if (m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY)
+		// Packed 4:2:2: yuv2rgb() walks ceil(width/2) pixel pairs per row and
+		// reads 4 bytes each, so round the width up to avoid an out-of-bounds
+		// read on odd widths (4 bytes per pixel pair).
+		misc_size = (__int64)((width+1)/2)*4*height;
 	else if (m_color == RGB48)
-		misc_size = width*height*6;
+		misc_size = (__int64)width*height*6;
 	else if (m_color == RGBA64)
-		misc_size = width*height*8;
+		misc_size = (__int64)width*height*8;
 	else if (m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61
 		  || m_color == NV24 || m_color == NV42)
-		misc_size = 2*frame_size_uv;   // interleaved UV plane
+		misc_size = (__int64)2*frame_size_uv;   // interleaved UV plane
 	else
 		misc_size = 1;                 // planar formats don't use misc
 
-	misc = new unsigned char[misc_size];
+	if (misc_size > ALLOC_MAX)
+	{
+		report_alloc_error(true);
+		return false;
+	}
 
-	// RGBA texture buffer + segment overlay (power-of-two texture size)
-	rgba    = new unsigned char[t_width*t_height*4];
-	segment = new unsigned char[t_width*t_height*4];
+	// All-or-nothing allocation. MSVC "new" signals OOM both via
+	// std::bad_alloc and (inside MFC builds) via CMemoryException*,
+	// so catch both flavours.
+	unsigned char* ny = NULL;
+	unsigned char* nu = NULL;
+	unsigned char* nv = NULL;
+	unsigned char* nmisc = NULL;
+	unsigned char* nrgba = NULL;
+	unsigned char* nsegment = NULL;
+
+	bool ok = true;
+	try {
+		ny      = new unsigned char[(size_t)y_size];
+		nu      = new unsigned char[(size_t)uv_size];
+		nv      = new unsigned char[(size_t)uv_size];
+		nmisc   = new unsigned char[(size_t)misc_size];
+		nrgba   = new unsigned char[(size_t)((__int64)t_width*t_height*4)];
+		nsegment= new unsigned char[(size_t)((__int64)t_width*t_height*4)];
+	}
+	catch (std::bad_alloc&) { ok = false; }
+	catch (CException* e)   { e->Delete(); ok = false; }
+	catch (...)             { ok = false; }
+
+	if (!ok)
+	{
+		// release the partial allocations, keep all member pointers NULL
+		delete[] ny; delete[] nu; delete[] nv;
+		delete[] nmisc; delete[] nrgba; delete[] nsegment;
+		report_alloc_error(false);
+		return false;
+	}
+
+	y       = ny;
+	u       = nu;
+	v       = nv;
+	misc    = nmisc;
+	rgba    = nrgba;
+	segment = nsegment;
 
 	// reset alpha value to 255
-	memset( rgba, 255, sizeof(unsigned char)*t_width*t_height*4 );
+	memset( rgba, 255, (size_t)((__int64)t_width*t_height*4) );
+	return true;
 }
 
 void CyuvplayerDlg::UpdateParameter()
@@ -1466,12 +1561,26 @@ void CyuvplayerDlg::UpdateParameter()
 		return;
 	}
 
+	// Buffers were not (successfully) allocated, e.g. right after startup
+	// or after an out-of-memory error: nothing sane to traverse yet.
+	if( y == NULL ){
+		count = 0;
+		return;
+	}
+
 	_lseeki64( fd, 0, SEEK_END );
 	size = _telli64(fd);
 
 	ComputeFrameSizes();
 
-	count = (int)(size / frame_size);
+	// frame_size is now __int64, so this division cannot div-by-zero on
+	// int overflow anymore (it previously could produce 0 for huge mismatched
+	// sizes). count stays int: the slider API is int-based and the frame
+	// number display knows no billions-of-frames case in practice.
+	if (frame_size > 0)
+		count = (int)(size / frame_size);
+	else
+		count = 0;
 
 	m_slider.SetRange(0, count);
 	m_slider.SetTicFreq(1);
@@ -1489,49 +1598,53 @@ void CyuvplayerDlg::LoadFrame(void)
 		return;
 	}
 
-	_lseeki64( fd, (__int64)cur*(__int64)frame_size, SEEK_SET );
+	_lseeki64( fd, (__int64)cur*frame_size, SEEK_SET );
+
+	// Buffers not allocated (allocation failed earlier): nothing to read into.
+	if( y == NULL || rgba == NULL )
+		return;
 
 	// RGB / BGR / high-bitdepth: read into misc buffer
 	if( m_color == RGB32 || m_color == BGR32 )
-		_read( fd, misc, frame_size_y*4 );
+		_read( fd, misc, clamp_read_count(frame_size_y*4) );
 	else if( m_color == RGB24 || m_color == BGR24 )
-		_read( fd, misc, frame_size_y*3 );
+		_read( fd, misc, clamp_read_count(frame_size_y*3) );
 	else if( m_color == RGB16 || m_color == BGR16 || m_color == RGB555 || m_color == BGR555 || m_color == RGBA5551 )
-		_read( fd, misc, frame_size_y*2 );
+		_read( fd, misc, clamp_read_count(frame_size_y*2) );
 	else if( m_color == RGB48 )
-		_read( fd, misc, frame_size_y*6 );
+		_read( fd, misc, clamp_read_count(frame_size_y*6) );
 	else if( m_color == RGBA64 )
-		_read( fd, misc, frame_size_y*8 );
+		_read( fd, misc, clamp_read_count(frame_size_y*8) );
 
 	// Packed YUV: read into misc
 	else if( m_color == PACKED_YUV444 )
-		_read( fd, misc, frame_size );
+		_read( fd, misc, clamp_read_count(frame_size) );
 	else if( m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY )
-		_read( fd, misc, frame_size_y*2 );
+		LoadPacked422();   // row by row: misc rows are stride-padded, see there
 
 	// Semi-planar: Y into y, interleaved UV into misc
 	else if( m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61 || m_color == NV24 || m_color == NV42)
 	{
-		_read( fd, y,    frame_size_y );
-		_read( fd, misc, 2*frame_size_uv );
+		_read( fd, y,    clamp_read_count(frame_size_y) );
+		_read( fd, misc, clamp_read_count(2*frame_size_uv) );
 	}
 
 	// Planar YUV / Grayscale: Y into y, U/V or nothing
 	else if (m_color == YV12)
 	{
 		// YV12: Y plane, then V plane, then U plane
-		_read( fd, y, frame_size_y );
-		_read( fd, v, frame_size_uv );
-		_read( fd, u, frame_size_uv );
+		_read( fd, y, clamp_read_count(frame_size_y) );
+		_read( fd, v, clamp_read_count(frame_size_uv) );
+		_read( fd, u, clamp_read_count(frame_size_uv) );
 	}
 
 	else
 	{
 		// Planar: Y, then U, then V (or just Y for grayscale)
-		_read( fd, y, frame_size_y );
+		_read( fd, y, clamp_read_count(frame_size_y) );
 		if (m_color != YYY && m_color != GRAY16) {
-			_read( fd, u, frame_size_uv );
-			_read( fd, v, frame_size_uv );
+			_read( fd, u, clamp_read_count(frame_size_uv) );
+			_read( fd, v, clamp_read_count(frame_size_uv) );
 		}
 	}
 
@@ -1540,6 +1653,49 @@ void CyuvplayerDlg::LoadFrame(void)
 
 	m_slider.SetPos(cur);
 	m_slider.UpdateData(FALSE);
+}
+
+// Packed 4:2:2 frames (UYVY/YUYV/YVYU/VYUY): read row by row into misc,
+// where each row occupies ceil(width/2)*4 bytes. Reading width*height*2
+// bytes in one go (the old code) desynchronised the rows on odd widths:
+// the padded misc rows hold 2*height extra bytes, so the tail of the
+// frame was read past one row image into the next. See LoadPacked422
+// in yuv2rgb() for the matching per-row walk.
+void CyuvplayerDlg::LoadPacked422(void)
+{
+	const __int64 row_bytes = (__int64)((width+1)/2)*4;
+	const unsigned int cname = clamp_read_count(2*(__int64)width);
+
+	for (int row = 0; row < height && misc != NULL; row++)
+	{
+		unsigned char* dst = misc + (__int64)row*row_bytes;
+		if (_read( fd, dst, cname ) < 0)
+			break;   // short file: leave the remaining rows at their old content
+	}
+}
+
+// Export the luminance plane hidden in a packed 4:2:2 buffer (see
+// LoadPacked422 above for the per-row stride). UYVY/VYUY keep Y in the
+// odd byte of each pair, YUYV/YVYU in the even byte; the caller tells us
+// which and we peel width samples per row back out of misc.
+void CyuvplayerDlg::SavePacked422Raw(bool first_of_pair_is_y)
+{
+	const __int64 row_bytes = (__int64)((width + 1) / 2)*4;
+
+	for (int row = 0; row < height; row++)
+	{
+		const unsigned char* src = misc + row*row_bytes;
+		unsigned char*       dst = y    + (__int64)row*width;
+
+		for (int i = 0; i < width; i++)
+		{
+			const unsigned int pair	= i / 2;		// samples travel in pairs
+			const int      y_pos_in_pair = (i % 2 == 0) ? 0 : (first_of_pair_is_y ? 3 : 2);
+			dst[i] = src[4*pair + y_pos_in_pair];
+		}
+	}
+
+	// caller writes the y plane out
 }
 
 
@@ -1861,7 +2017,7 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 		if (!matched)
 		{
 			const wchar_t* currentPos = file;
-			while ((currentPos = wcschr(currentPos, L'x')) != NULL)
+			while ((currentPos = wcspbrk(currentPos, L"xX")) != NULL)
 			{
 				// 尝试从当前 'x' 位置往前找数字
 				// 技巧：从 x 往前偏移一段距离，寻找符合数字x数字的结构
@@ -1929,7 +2085,7 @@ bool CyuvplayerDlg::_TryParseResolution(const wchar_t* text, int& w, int& h)
 		if (digits > 6) return false;
 	}
 
-	if (digits == 0 || *p != L'x')
+	if (digits == 0 || (*p != L'x' && *p != L'X'))
 		return false;
 
 	++p; // skip 'x'
@@ -1956,7 +2112,7 @@ bool CyuvplayerDlg::_TryParseResolution(const wchar_t* text, int& w, int& h)
 	if (width <= 0 || height <= 0)
 		return false;
 
-	if (width > 8192 || height > 8192)   // keep width*height within int range
+	if (width > 32768 || height > 32768)   // match the Size dialog limit
 		return false;
 
 	w = width;
@@ -2062,7 +2218,13 @@ void CyuvplayerDlg::OnCmenuSaveLuminance()
 	}
 	else {
 
-		_write( ofd, y, frame_size_y );
+		// Packed 4:2:2 sources do not keep the luminance plane in y: peel
+		// the Y samples back out of misc first (see SavePacked422Raw).
+		if (m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY)
+			SavePacked422Raw(m_color == UYVY || m_color == VYUY);
+
+		_write( ofd, y, clamp_read_count(frame_size_y) );
+
 		_close(ofd );
 
 	}
@@ -2344,7 +2506,25 @@ void CyuvplayerDlg::OnCmenuSaveRgb()
 		memset( &fheader, 0, sizeof(BITMAPFILEHEADER) );
 		fheader.bfType = 'B' | 'M'<<8;
 		fheader.bfOffBits = sizeof(BITMAPFILEHEADER)+sizeof(BITMAPINFOHEADER);
-		fheader.bfSize = fheader.bfOffBits + width*height*4;
+		unsigned char* tmp = NULL;
+
+		// The BMP export allocates its own buffer: apply the same 32-bit
+		// limit as AllocBuffers() instead of risking a truncation to 0.
+#ifdef _WIN64
+		const __int64 BMP_ALLOC_MAX = (__int64)0x7FFFFFFFFFFFFFFF;
+#else
+		const __int64 BMP_ALLOC_MAX = (__int64)0xFFFFFFFF;
+#endif
+		const __int64 bmp_size = (__int64)width*height*4;
+		if( bmp_size > BMP_ALLOC_MAX ){
+			MessageBox( L"RGB export for this size exceeds the 32-bit process limit (4 GB)." );
+			if( started )
+				StartTimer();
+			cpath.ReleaseBuffer();
+			return;
+		}
+
+		fheader.bfSize = (DWORD)(fheader.bfOffBits + bmp_size);
 
 		memset( &header, 0, sizeof(BITMAPINFOHEADER) );
 		header.biSize = sizeof(BITMAPINFOHEADER);
@@ -2354,21 +2534,38 @@ void CyuvplayerDlg::OnCmenuSaveRgb()
 		header.biPlanes = 1;
 		header.biBitCount = 32;
 
-		tmp = new unsigned char[width*height*4];
+		try {
+			tmp = new unsigned char[(size_t)bmp_size];
+		}
+		catch (std::bad_alloc&) { tmp = NULL; }
+		catch (CException* e)   { e->Delete(); tmp = NULL; }
+		catch (...)             { tmp = NULL; }
+
+		if( tmp == NULL ){
+			MessageBox( L"Out of memory preparing the RGB export." );
+			_close(ofd );
+			if( started )
+				StartTimer();
+			cpath.ReleaseBuffer();
+			return;
+		}
+
 		for( j = 0, k = height-1 ; j < height ; j++, k--){
 			for( i = 0 ; i < width ; i++ ){
-				tmp[(j*width+i)*4+2] = rgba[(k*t_width+i)*4];
-				tmp[(j*width+i)*4+1] = rgba[(k*t_width+i)*4+1];
-				tmp[(j*width+i)*4] = rgba[(k*t_width+i)*4+2];
+				__int64 dst = (__int64)(j*width+i)*4;
+				__int64 src = (__int64)k*t_width*4 + (__int64)i*4;
+				tmp[dst+2] = rgba[src];
+				tmp[dst+1] = rgba[src+1];
+				tmp[dst]   = rgba[src+2];
 			}
 		}
 
 		_write( ofd, &fheader, sizeof(BITMAPFILEHEADER) );
 		_write( ofd, &header, sizeof(BITMAPINFOHEADER) );
-		_write( ofd, tmp, width*height*4 );
+		_write( ofd, tmp, clamp_read_count(bmp_size) );
 
 		_close(ofd );
-		delete tmp;
+		delete[] tmp;
 
 	}
 	cpath.ReleaseBuffer();

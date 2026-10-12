@@ -41,6 +41,7 @@
 #include <io.h> 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <new>		// std::bad_alloc
 
 #define DEFAULT_WIDTH 352
 #define DEFAULT_HEIGHT 288
@@ -103,9 +104,9 @@ private:
 	int count;
 	int cur;
 
-	int frame_size;
-	int frame_size_y;
-	int frame_size_uv;
+	__int64 frame_size;
+	__int64 frame_size_y;
+	__int64 frame_size_uv;
 
 	int width, height;
 	int t_width, t_height;
@@ -153,9 +154,10 @@ private:
 
 	void Resize(int width, int height);
 	void ComputeFrameSizes(void);
-	void AllocBuffers(void);
+	bool AllocBuffers(void);
 	void UpdateParameter(void);
 	void LoadFrame(void);
+	void report_alloc_error(bool tex_overflow);
 	void yuv2rgb(void);
 	void InitYuv2rgbLUT(void);
 	void fforward(void);
@@ -208,6 +210,8 @@ public:
 	afx_msg void OnCmenuSaveRgb();
 
 private:
+	void SavePacked422Raw(bool first_of_pair_is_y);
+	void LoadPacked422(void);
 	void UpdateFilename(wchar_t* path);
 	void FileOpen( wchar_t* path );;
 	void DrawSegment(void);

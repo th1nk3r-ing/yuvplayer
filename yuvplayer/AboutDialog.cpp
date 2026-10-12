@@ -68,7 +68,7 @@ BOOL CAboutDialog::OnInitDialog()
 	SetDlgItemText(IDC_ABOUT_REPO, m_repoUrl);
 
 	// Fonts: large semibold title, underlined link, italic tagline
-	LOGFONT lf;
+	LOGFONT lf = {0};
 	if (GetFont() != NULL)
 		GetFont()->GetLogFont(&lf);           // base font from dialog template (Segoe UI 9)
 	else
@@ -116,7 +116,7 @@ HBRUSH CAboutDialog::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 BOOL CAboutDialog::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 {
 	// Hand cursor while hovering over the repository link
-	if (nHitTest == HTCLIENT) {
+	if (nHitTest == HTCLIENT && m_repoUrl.Left(4).CompareNoCase(L"http") == 0) {
 		CPoint pt;
 		::GetCursorPos(&pt);
 		CWnd* link = GetDlgItem(IDC_ABOUT_REPO);
@@ -135,6 +135,8 @@ BOOL CAboutDialog::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 void CAboutDialog::OnClickedRepo()
 {
 	// Open the repository in the default browser
-	if (!m_repoUrl.IsEmpty() && m_repoUrl.CompareNoCase(L"unknown") != 0)
-		::ShellExecute(NULL, L"open", m_repoUrl, NULL, NULL, SW_SHOWNORMAL);
+	if (m_repoUrl.Left(4).CompareNoCase(L"http") != 0)
+		return;
+	if ((INT_PTR)::ShellExecute(NULL, L"open", m_repoUrl, NULL, NULL, SW_SHOWNORMAL) <= 32)
+		AfxMessageBox(L"Could not open the repository link in a browser.", MB_OK | MB_ICONWARNING);
 }
