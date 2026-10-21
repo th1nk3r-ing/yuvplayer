@@ -796,6 +796,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	else if (m_color == YUV420 || m_color == YV12 || m_color == NV12 || m_color == NV21
 		  || m_color == NV16 || m_color == NV61 || m_color == NV24 || m_color == NV42) {
 		stride_uv = (width + 1) >> 1;
+		const __int64 uv_stride = (__int64)2 * stride_uv;   // NV* interleaved UV row bytes
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
@@ -809,21 +810,22 @@ void CyuvplayerDlg::yuv2rgb(void)
 					U = u[(j >> 1) * stride_uv + (i >> 1)];
 				}
 				else if (m_color == NV12) {
-					U = misc[(j >> 1) * width + ((i >> 1) << 1)];
-					V = misc[(j >> 1) * width + ((i >> 1) << 1) + 1];
+					// 420 semi-planar: UV row stride = 2*ceil(width/2) (odd widths are padded)
+					U = misc[(j >> 1) * uv_stride + ((i >> 1) << 1)];
+					V = misc[(j >> 1) * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV21) {
-					V = misc[(j >> 1) * width + ((i >> 1) << 1)];
-					U = misc[(j >> 1) * width + ((i >> 1) << 1) + 1];
+					V = misc[(j >> 1) * uv_stride + ((i >> 1) << 1)];
+					U = misc[(j >> 1) * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV16) {
-					// 422 semi-planar: UV row stride = width, every row
-					U = misc[j * width + ((i >> 1) << 1)];
-					V = misc[j * width + ((i >> 1) << 1) + 1];
+					// 422 semi-planar: one UV row per Y row, same padded stride
+					U = misc[j * uv_stride + ((i >> 1) << 1)];
+					V = misc[j * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV61) {
-					V = misc[j * width + ((i >> 1) << 1)];
-					U = misc[j * width + ((i >> 1) << 1) + 1];
+					V = misc[j * uv_stride + ((i >> 1) << 1)];
+					U = misc[j * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV24) {
 					// 444 semi-planar: UV row stride = 2*width
@@ -935,12 +937,14 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== YUV420 10-bit LE/BE ==========
 	else if (m_color == YUV420_10LE || m_color == YUV420_10BE) {
 		int isBE = (m_color == YUV420_10BE);
+		// 16-bit chroma samples: row stride is 2*ceil(width/2) bytes (odd widths padded)
+		const __int64 uv_row = (__int64)2 * ((width + 1) >> 1);
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = read16(&y[(j * width + i) * 2], isBE) >> 2; // 10-bit → 8-bit
-				U = read16(&u[(j >> 1) * width + ((i >> 1) << 1)], isBE) >> 2;
-				V = read16(&v[(j >> 1) * width + ((i >> 1) << 1)], isBE) >> 2;
+				U = read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2;
+				V = read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2;
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -971,12 +975,13 @@ void CyuvplayerDlg::yuv2rgb(void)
 		  || m_color == YUV420_16LE || m_color == YUV420_16BE) {
 		int isBE = (m_color == YUV420_12BE || m_color == YUV420_16BE);
 		int shift = (m_color == YUV420_12LE || m_color == YUV420_12BE) ? 4 : 8;
+		const __int64 uv_row = (__int64)2 * ((width + 1) >> 1);   // see YUV420_10 above
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = read16(&y[(j * width + i) * 2], isBE) >> shift;
-				U = read16(&u[(j >> 1) * width + ((i >> 1) << 1)], isBE) >> shift;
-				V = read16(&v[(j >> 1) * width + ((i >> 1) << 1)], isBE) >> shift;
+				U = read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift;
+				V = read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift;
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -1382,8 +1387,7 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 	if (m_color == YUV444 || m_color == PACKED_YUV444 || m_color == YUV444_10LE || m_color == YUV444_10BE
 		|| m_color == NV24 || m_color == NV42)
 		frame_size_uv = (__int64)width*height;
-	else if (m_color == YUV422 || m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY
-		|| m_color == NV16 || m_color == NV61)
+	else if (m_color == YUV422 || m_color == NV16 || m_color == NV61)
 		frame_size_uv = (__int64)((width+1)>>1)*height;
 	else if (m_color == YUV420 || m_color == YV12 || m_color == NV12 || m_color == NV21 
 			|| m_color == YUV420_10LE || m_color == YUV420_10BE
@@ -1416,6 +1420,11 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size = frame_size_y*6;   // 3 channels * 2 bytes
 	else if (m_color == RGBA64)
 		frame_size = frame_size_y*8;   // 4 channels * 2 bytes
+	else if (m_color == UYVY || m_color == YUYV || m_color == YVYU || m_color == VYUY)
+		// Packed 4:2:2: each row is ceil(width/2) 4-byte macropixels, matching
+		// LoadPacked422() and yuv2rgb(). Odd widths are padded, so this is not
+		// 2*width*height.
+		frame_size = (__int64)((width+1)>>1)*4*height;
 	else 
 		frame_size = frame_size_y + 2*frame_size_uv;
 }
@@ -1664,34 +1673,38 @@ void CyuvplayerDlg::LoadFrame(void)
 void CyuvplayerDlg::LoadPacked422(void)
 {
 	const __int64 row_bytes = (__int64)((width+1)/2)*4;
-	const unsigned int cname = clamp_read_count(2*(__int64)width);
+	const unsigned int bytes_per_row = clamp_read_count(row_bytes);
 
 	for (int row = 0; row < height && misc != NULL; row++)
 	{
 		unsigned char* dst = misc + (__int64)row*row_bytes;
-		if (_read( fd, dst, cname ) < 0)
+		if (_read(fd, dst, bytes_per_row) != (int)bytes_per_row)
 			break;   // short file: leave the remaining rows at their old content
 	}
 }
 
 // Export the luminance plane hidden in a packed 4:2:2 buffer (see
-// LoadPacked422 above for the per-row stride). UYVY/VYUY keep Y in the
-// odd byte of each pair, YUYV/YVYU in the even byte; the caller tells us
-// which and we peel width samples per row back out of misc.
-void CyuvplayerDlg::SavePacked422Raw(bool first_of_pair_is_y)
+// LoadPacked422 above for the per-row stride). Each 4-byte macropixel holds
+// two Y samples at byte offsets that depend on the layout:
+//   UYVY / VYUY : Y at bytes 1 and 3 (Y is the second byte of each pair)
+//   YUYV / YVYU : Y at bytes 0 and 2 (Y is the first byte of each pair)
+// The caller passes y_in_second_byte accordingly; we peel width samples per
+// row back out of misc into the y plane.
+void CyuvplayerDlg::SavePacked422Raw(bool y_in_second_byte)
 {
 	const __int64 row_bytes = (__int64)((width + 1) / 2)*4;
+	const int y_off_even = y_in_second_byte ? 1 : 0;   // Y of pixel 2k
+	const int y_off_odd  = y_in_second_byte ? 3 : 2;   // Y of pixel 2k+1
 
 	for (int row = 0; row < height; row++)
 	{
-		const unsigned char* src = misc + row*row_bytes;
+		const unsigned char* src = misc + (__int64)row*row_bytes;
 		unsigned char*       dst = y    + (__int64)row*width;
 
 		for (int i = 0; i < width; i++)
 		{
-			const unsigned int pair	= i / 2;		// samples travel in pairs
-			const int      y_pos_in_pair = (i % 2 == 0) ? 0 : (first_of_pair_is_y ? 3 : 2);
-			dst[i] = src[4*pair + y_pos_in_pair];
+			const int pair = i / 2;
+			dst[i] = src[4*pair + ((i % 2 == 0) ? y_off_even : y_off_odd)];
 		}
 	}
 
@@ -2284,19 +2297,19 @@ void CyuvplayerDlg::OnCmenuSaveYuv( color_format type )
 
 		}
 
-		_write( ofd, y, width*height );
-		if( type == YUV444 ){
-			_write( ofd, u, width*height );
-			_write( ofd, v, width*height );
-		}
-		else if( type == YUV422 ){
-			_write( ofd, u, width*height/2 );
-			_write( ofd, v, width*height/2 );
-		}
-		else {
-			_write( ofd, u, width*height/4 );
-			_write( ofd, v, width*height/4 );
-		}
+		const __int64 luma_size = (__int64)width*height;
+		const __int64 chroma_width = (width + 1) >> 1;
+		__int64 chroma_size;
+		if (type == YUV444)
+			chroma_size = luma_size;
+		else if (type == YUV422)
+			chroma_size = chroma_width*height;
+		else
+			chroma_size = chroma_width*((height + 1) >> 1);
+
+		_write(ofd, y, clamp_read_count(luma_size));
+		_write(ofd, u, clamp_read_count(chroma_size));
+		_write(ofd, v, clamp_read_count(chroma_size));
 		_close(ofd );
 
 	}
@@ -2325,7 +2338,7 @@ void CyuvplayerDlg::rgb2yuv444(){
 			g = *pos; pos++;
 			b = *pos; pos+=2;
 
-			//y[idx] = ((  66 * r + 129 * g +  25 * b + 128) >> 8) + 16;
+			y[idx] = ((  66 * r + 129 * g +  25 * b + 128) >> 8) + 16;
 			u[idx] = (( -38 * r -  74 * g + 112 * b + 128) >> 8) + 128;
 			v[idx] = (( 112 * r -  94 * g -  18 * b + 128) >> 8) + 128;
 
@@ -2337,120 +2350,87 @@ void CyuvplayerDlg::rgb2yuv444(){
 }
 
 void CyuvplayerDlg::rgb2yuv422(){
+	const int chroma_width = (width + 1) >> 1;
+	for (int j = 0; j < height; j++) {
+		const unsigned char* row = rgba + (__int64)j*t_width*4;
+		for (int i = 0; i < width; i++) {
+			const unsigned char* pixel = row + i*4;
+			const int r = pixel[0];
+			const int g = pixel[1];
+			const int b = pixel[2];
+			const __int64 y_index = (__int64)j*width + i;
 
-	int j, i;
-	int idx;
-	int sum[2];
-
-	int r, g, b;
-	unsigned char* pos;
-	unsigned char* line;
-	
-	/*
-	idx = 0; line = rgba;
-	for( j = 0 ; j < height ; j++ ){
-		pos = line;
-		for( i = 0 ; i < width ; i++ ){
-			r = *pos; pos++;
-			g = *pos; pos++;
-			b = *pos; pos+=2;
-
-			y[idx] = ((  66 * r + 129 * g +  25 * b + 128) >> 8) + 16;
-			idx++;
+			y[y_index] = ((66*r + 129*g + 25*b + 128) >> 8) + 16;
 		}
-		line += t_width*4;
-	}
-	*/
 
-	idx = 0; line = rgba;
-	for( j = 0 ; j < height ; j++ ){
-		pos = line;
-		for( i = 0 ; i < width ; i+=2 ){
+		for (int i = 0; i < width; i += 2) {
+			int u_sum = 0;
+			int v_sum = 0;
+			int sample_count = 0;
+			const int pair_end = (i + 2 < width) ? i + 2 : width;
 
-			r = *pos; pos++;
-			g = *pos; pos++;
-			b = *pos; pos+=2;
+			for (int x = i; x < pair_end; x++) {
+				const unsigned char* pixel = row + x*4;
+				const int r = pixel[0];
+				const int g = pixel[1];
+				const int b = pixel[2];
+				u_sum += ((-38*r - 74*g + 112*b + 128) >> 8) + 128;
+				v_sum += ((112*r - 94*g - 18*b + 128) >> 8) + 128;
+				sample_count++;
+			}
 
-			sum[0] = (( -38 * r -  74 * g + 112 * b + 128) >> 8) + 128;
-			sum[1] = (( 112 * r -  94 * g -  18 * b + 128) >> 8) + 128;
-
-			r = *pos; pos++;
-			g = *pos; pos++;
-			b = *pos; pos+=2;
-
-			sum[0] += (( -38 * r -  74 * g + 112 * b + 128) >> 8) + 128;
-			sum[1] += (( 112 * r -  94 * g -  18 * b + 128) >> 8) + 128;
-
-			u[idx] = sum[0]/2;
-			v[idx] = sum[1]/2;
-
-			idx++;
-
+			const __int64 uv_index = (__int64)j*chroma_width + (i >> 1);
+			u[uv_index] = u_sum / sample_count;
+			v[uv_index] = v_sum / sample_count;
 		}
-		line += t_width*4;
 	}
-
 }
 
 void CyuvplayerDlg::rgb2yuv420(){
+	const int chroma_width = (width + 1) >> 1;
+	const int chroma_height = (height + 1) >> 1;
 
-	int j, i;
-	int idx;
-	int sum[2];
+	for (int j = 0; j < height; j++) {
+		const unsigned char* row = rgba + (__int64)j*t_width*4;
+		for (int i = 0; i < width; i++) {
+			const unsigned char* pixel = row + i*4;
+			const int r = pixel[0];
+			const int g = pixel[1];
+			const int b = pixel[2];
+			const __int64 y_index = (__int64)j*width + i;
 
-	int r[2], g[2], b[2];
-	unsigned char* pos;
-	unsigned char* line;
-	/*
-	idx = 0; line = rgba;
-	for( j = 0 ; j < height ; j++ ){
-		pos = line;
-		for( i = 0 ; i < width ; i++ ){
-			r[0] = *pos; pos++;
-			g[0] = *pos; pos++;
-			b[0] = *pos; pos+=2;
-
-			y[idx] = ((  66 * r[0] + 129 * g[0] +  25 * b[0] + 128) >> 8) + 16;
-			idx++;
+			y[y_index] = ((66*r + 129*g + 25*b + 128) >> 8) + 16;
 		}
-		line += t_width*4;
-	}
-	*/
-
-	idx = 0; line = rgba;
-	for( j = 0 ; j < height ; j+=2 ){
-		pos = line;
-		for( i = 0 ; i < width ; i+=2 ){
-
-			r[0] = *pos; r[1] = *(pos+t_width*4); pos++;
-			g[0] = *pos; g[1] = *(pos+t_width*4); pos++;
-			b[0] = *pos; b[1] = *(pos+t_width*4); pos+=2;
-
-			sum[0]  = (( -38 * r[0] -  74 * g[0] + 112 * b[0] + 128) >> 8) + 128;
-			sum[1]  = (( 112 * r[0] -  94 * g[0] -  18 * b[0] + 128) >> 8) + 128;
-
-			sum[0] += (( -38 * r[1] -  74 * g[1] + 112 * b[1] + 128) >> 8) + 128;
-			sum[1] += (( 112 * r[1] -  94 * g[1] -  18 * b[1] + 128) >> 8) + 128;
-
-			r[0] = *pos; r[1] = *(pos+t_width*4); pos++;
-			g[0] = *pos; g[1] = *(pos+t_width*4); pos++;
-			b[0] = *pos; b[1] = *(pos+t_width*4); pos+=2;
-
-			sum[0] += (( -38 * r[0] -  74 * g[0] + 112 * b[0] + 128) >> 8) + 128;
-			sum[1] += (( 112 * r[0] -  94 * g[0] -  18 * b[0] + 128) >> 8) + 128;
-
-			sum[0] += (( -38 * r[1] -  74 * g[1] + 112 * b[1] + 128) >> 8) + 128;
-			sum[1] += (( 112 * r[1] -  94 * g[1] -  18 * b[1] + 128) >> 8) + 128;
-
-			u[idx] = sum[0]/4;
-			v[idx] = sum[1]/4;
-
-			idx++;
-		}
-		line += 2*t_width*4;
-
 	}
 
+	for (int j = 0; j < chroma_height; j++) {
+		const int y_start = j*2;
+		const int y_end = (y_start + 2 < height) ? y_start + 2 : height;
+		for (int i = 0; i < chroma_width; i++) {
+			const int x_start = i*2;
+			const int x_end = (x_start + 2 < width) ? x_start + 2 : width;
+			int u_sum = 0;
+			int v_sum = 0;
+			int sample_count = 0;
+
+			for (int y_pos = y_start; y_pos < y_end; y_pos++) {
+				const unsigned char* row = rgba + (__int64)y_pos*t_width*4;
+				for (int x_pos = x_start; x_pos < x_end; x_pos++) {
+					const unsigned char* pixel = row + x_pos*4;
+					const int r = pixel[0];
+					const int g = pixel[1];
+					const int b = pixel[2];
+					u_sum += ((-38*r - 74*g + 112*b + 128) >> 8) + 128;
+					v_sum += ((112*r - 94*g - 18*b + 128) >> 8) + 128;
+					sample_count++;
+				}
+			}
+
+			const __int64 uv_index = (__int64)j*chroma_width + i;
+			u[uv_index] = u_sum / sample_count;
+			v[uv_index] = v_sum / sample_count;
+		}
+	}
 }
 
 void CyuvplayerDlg::OnCmenuSaveYuv444()

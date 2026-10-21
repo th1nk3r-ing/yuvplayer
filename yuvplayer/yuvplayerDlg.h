@@ -210,7 +210,7 @@ public:
 	afx_msg void OnCmenuSaveRgb();
 
 private:
-	void SavePacked422Raw(bool first_of_pair_is_y);
+	void SavePacked422Raw(bool y_in_second_byte);
 	void LoadPacked422(void);
 	void UpdateFilename(wchar_t* path);
 	void FileOpen( wchar_t* path );;
