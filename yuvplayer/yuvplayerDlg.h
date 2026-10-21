@@ -58,6 +58,8 @@ enum color_format {
 	PACKED_YUV444, UYVY, YUYV, YVYU, VYUY,
 	// YUV Semi-planar 8-bit
 	NV12, NV21, NV16, NV61, NV24, NV42,
+	// YUV Semi-planar 10-bit (P010, MSB-aligned LE)
+	P010,
 	// YUV 10-bit Planar
 	YUV420_10LE, YUV420_10BE, YUV444_10LE, YUV444_10BE,
 	// YUV 12-bit Planar

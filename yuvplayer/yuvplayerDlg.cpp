@@ -633,7 +633,10 @@ void CyuvplayerDlg::OnVerticalFlip()
 {
 	m_verticalFlip = !m_verticalFlip;
 	menu->CheckMenuItem(ID_FLIP_VERTICAL, m_verticalFlip ? MF_CHECKED : MF_UNCHECKED);
-	if (fd >= 0) {
+	// Buffers are all-or-nothing: after a failed AllocBuffers() every pointer is
+	// NULL, so re-rendering here would dereference NULL. Keep the flag change
+	// itself, so the flip still applies once a smaller size is loaded.
+	if (fd >= 0 && y != NULL && rgba != NULL) {
 		yuv2rgb();
 		OpenGLView->LoadTexture(rgba);
 	}
@@ -715,9 +718,18 @@ static inline int read16(const unsigned char* p, int bigEndian)
 	return bigEndian ? read16be(p) : read16le(p);
 }
 
+// The LUTs have 256 entries; shifted (10/12/16-bit) samples can exceed that,
+// so clamp before indexing to avoid an out-of-bounds read.
+static inline int to_lut_index(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
 // ========== yuv2rgb with LUT, range/matrix support, and vertical flip ==========
 void CyuvplayerDlg::yuv2rgb(void)
 {
+	// Allocation failed earlier (all buffers are all-or-nothing): rendering is
+	// a no-op instead of dereferencing NULL. Keeps every caller safe.
+	if (rgba == NULL || y == NULL || u == NULL || v == NULL || misc == NULL)
+		return;
+
 	int j, i;
 	int stride_uv;
 	int Y, U, V;
@@ -735,7 +747,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		y_start = h - 1;
 		y_end = -1;
 		y_step = -1;
-		line = rgba + (h - 1) * (t_width << 2);
+		// 64-bit: (h-1)*(t_width*4) exceeds INT_MAX once h > 16384 at 32768 wide,
+		// which would turn the pointer negative and write outside the buffer.
+		line = rgba + (__int64)(h - 1) * (t_width << 2);
 	} else {
 		y_start = 0;
 		y_end = h;
@@ -748,9 +762,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = misc[(j * width + i) * 3];
-				U = misc[(j * width + i) * 3 + 1];
-				V = misc[(j * width + i) * 3 + 2];
+				Y = misc[((__int64)j * width + i) * 3];
+				U = misc[((__int64)j * width + i) * 3 + 1];
+				V = misc[((__int64)j * width + i) * 3 + 2];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -764,9 +778,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = y[j * width + i];
-				U = u[j * width + i];
-				V = v[j * width + i];
+				Y = y[(__int64)j * width + i];
+				U = u[(__int64)j * width + i];
+				V = v[(__int64)j * width + i];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -781,9 +795,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = y[j * width + i];
-				U = u[j * stride_uv + (i >> 1)];
-				V = v[j * stride_uv + (i >> 1)];
+				Y = y[(__int64)j * width + i];
+				U = u[(__int64)j * stride_uv + (i >> 1)];
+				V = v[(__int64)j * stride_uv + (i >> 1)];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -800,7 +814,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = y[j * width + i];
+				Y = y[(__int64)j * width + i];
 				if (m_color == YUV420) {
 					U = u[(j >> 1) * stride_uv + (i >> 1)];
 					V = v[(j >> 1) * stride_uv + (i >> 1)];
@@ -820,21 +834,21 @@ void CyuvplayerDlg::yuv2rgb(void)
 				}
 				else if (m_color == NV16) {
 					// 422 semi-planar: one UV row per Y row, same padded stride
-					U = misc[j * uv_stride + ((i >> 1) << 1)];
-					V = misc[j * uv_stride + ((i >> 1) << 1) + 1];
+					U = misc[(__int64)j * uv_stride + ((i >> 1) << 1)];
+					V = misc[(__int64)j * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV61) {
-					V = misc[j * uv_stride + ((i >> 1) << 1)];
-					U = misc[j * uv_stride + ((i >> 1) << 1) + 1];
+					V = misc[(__int64)j * uv_stride + ((i >> 1) << 1)];
+					U = misc[(__int64)j * uv_stride + ((i >> 1) << 1) + 1];
 				}
 				else if (m_color == NV24) {
 					// 444 semi-planar: UV row stride = 2*width
-					U = misc[j * (width << 1) + (i << 1)];
-					V = misc[j * (width << 1) + (i << 1) + 1];
+					U = misc[(__int64)j * (width << 1) + (i << 1)];
+					V = misc[(__int64)j * (width << 1) + (i << 1) + 1];
 				}
 				else { // NV42
-					V = misc[j * (width << 1) + (i << 1)];
-					U = misc[j * (width << 1) + (i << 1) + 1];
+					V = misc[(__int64)j * (width << 1) + (i << 1)];
+					U = misc[(__int64)j * (width << 1) + (i << 1) + 1];
 				}
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
@@ -858,11 +872,13 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
-				Y = src[3];
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
-				cur++;
+				if (i + 1 < width) {
+					Y = src[3];
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
+					cur++;
+				}
 				src += 4;
 			}
 			line += y_step * (t_width << 2);
@@ -880,11 +896,13 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
-				Y = src[2];
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
-				cur++;
+				if (i + 1 < width) {
+					Y = src[2];
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
+					cur++;
+				}
 				src += 4;
 			}
 			line += y_step * (t_width << 2);
@@ -902,11 +920,13 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
-				Y = src[2];
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
-				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
-				cur++;
+				if (i + 1 < width) {
+					Y = src[2];
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
+					cur++;
+				}
 				src += 4;
 			}
 			line += y_step * (t_width << 2);
@@ -924,12 +944,36 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
-				Y = src[3];
+				if (i + 1 < width) {
+					Y = src[3];
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
+					*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
+					cur++;
+				}
+				src += 4;
+			}
+			line += y_step * (t_width << 2);
+		}
+	}
+	// ========== P010: 10-bit 4:2:0 semi-planar, little-endian/MSB-aligned ==========
+	else if (m_color == P010) {
+		const __int64 uv_row_bytes = (__int64)((width + 1) >> 1) * 4;
+		for (j = y_start; j != y_end; j += y_step) {
+			cur = line;
+			const __int64 y_row_bytes = (__int64)j * width * 2;
+			const __int64 uv_row_offset = (__int64)(j >> 1) * uv_row_bytes;
+			for (i = 0; i < width; i++) {
+				const __int64 y_offset = y_row_bytes + (__int64)i * 2;
+				const __int64 uv_offset = uv_row_offset + (__int64)(i >> 1) * 4;
+				// MSB-aligned: >> 8 brings the 10-bit sample into 8-bit range.
+				Y = to_lut_index(read16le(y + y_offset) >> 8);
+				U = to_lut_index(read16le(misc + uv_offset) >> 8);
+				V = to_lut_index(read16le(misc + uv_offset + 2) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
-				src += 4;
 			}
 			line += y_step * (t_width << 2);
 		}
@@ -942,9 +986,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = read16(&y[(j * width + i) * 2], isBE) >> 2; // 10-bit → 8-bit
-				U = read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2;
-				V = read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2;
+				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> 2); // 10-bit → 8-bit
+				U = to_lut_index(read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2);
+				V = to_lut_index(read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> 2);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -959,9 +1003,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = read16(&y[(j * width + i) * 2], isBE) >> 2;
-				U = read16(&u[(j * width + i) * 2], isBE) >> 2;
-				V = read16(&v[(j * width + i) * 2], isBE) >> 2;
+				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> 2);
+				U = to_lut_index(read16(&u[((__int64)j * width + i) * 2], isBE) >> 2);
+				V = to_lut_index(read16(&v[((__int64)j * width + i) * 2], isBE) >> 2);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -979,9 +1023,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				Y = read16(&y[(j * width + i) * 2], isBE) >> shift;
-				U = read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift;
-				V = read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift;
+				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> shift);
+				U = to_lut_index(read16(&u[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift);
+				V = to_lut_index(read16(&v[(j >> 1) * uv_row + (i >> 1) * 2], isBE) >> shift);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cgu[U] + m_lut_cgv[V] + 128) >> 8);
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
@@ -995,9 +1039,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				*cur++ = misc[(j * width + i) * 3 + 0];
-				*cur++ = misc[(j * width + i) * 3 + 1];
-				*cur++ = misc[(j * width + i) * 3 + 2];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 0];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 1];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 2];
 				cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1008,9 +1052,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				*cur++ = misc[(j * width + i) * 4 + 0];
-				*cur++ = misc[(j * width + i) * 4 + 1];
-				*cur++ = misc[(j * width + i) * 4 + 2];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 0];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 1];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 2];
 				cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1022,7 +1066,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned short p = rgb16[j * width + i];
+				unsigned short p = rgb16[(__int64)j * width + i];
 				*cur++ = ((p >> 11) & 0x1F) << 3;
 				*cur++ = ((p >> 5) & 0x3F) << 2;
 				*cur++ = (p & 0x1F) << 3;
@@ -1037,7 +1081,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned short p = rgb16[j * width + i];
+				unsigned short p = rgb16[(__int64)j * width + i];
 				*cur++ = ((p >> 10) & 0x1F) << 3;
 				*cur++ = ((p >> 5) & 0x1F) << 3;
 				*cur++ = (p & 0x1F) << 3;
@@ -1052,7 +1096,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned short p = rgb16[j * width + i];
+				unsigned short p = rgb16[(__int64)j * width + i];
 				*cur++ = ((p >> 11) & 0x1F) << 3;
 				*cur++ = ((p >> 6) & 0x1F) << 3;
 				*cur++ = ((p >> 1) & 0x1F) << 3;
@@ -1066,9 +1110,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				*cur++ = misc[(j * width + i) * 3 + 2];
-				*cur++ = misc[(j * width + i) * 3 + 1];
-				*cur++ = misc[(j * width + i) * 3 + 0];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 2];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 1];
+				*cur++ = misc[((__int64)j * width + i) * 3 + 0];
 				cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1079,9 +1123,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				*cur++ = misc[(j * width + i) * 4 + 2];
-				*cur++ = misc[(j * width + i) * 4 + 1];
-				*cur++ = misc[(j * width + i) * 4 + 0];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 2];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 1];
+				*cur++ = misc[((__int64)j * width + i) * 4 + 0];
 				cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1093,7 +1137,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned short p = rgb16[j * width + i];
+				unsigned short p = rgb16[(__int64)j * width + i];
 				*cur++ = (p & 0x1F) << 3;
 				*cur++ = ((p >> 5) & 0x3F) << 2;
 				*cur++ = ((p >> 11) & 0x1F) << 3;
@@ -1108,7 +1152,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned short p = rgb16[j * width + i];
+				unsigned short p = rgb16[(__int64)j * width + i];
 				*cur++ = (p & 0x1F) << 3;
 				*cur++ = ((p >> 5) & 0x1F) << 3;
 				*cur++ = ((p >> 10) & 0x1F) << 3;
@@ -1122,7 +1166,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				int offset = (j * width + i) * 6;
+				__int64 offset = ((__int64)j * width + i) * 6;
 				*cur++ = misc[offset + 1];
 				*cur++ = misc[offset + 3];
 				*cur++ = misc[offset + 5];
@@ -1136,7 +1180,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				int offset = (j * width + i) * 8;
+				__int64 offset = ((__int64)j * width + i) * 8;
 				*cur++ = misc[offset + 1];
 				*cur++ = misc[offset + 3];
 				*cur++ = misc[offset + 5];
@@ -1150,7 +1194,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned char g8 = y[(j * width + i) * 2 + 1];
+				unsigned char g8 = y[((__int64)j * width + i) * 2 + 1];
 				*cur++ = g8; *cur++ = g8; *cur++ = g8; cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1161,7 +1205,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		for (j = y_start; j != y_end; j += y_step) {
 			cur = line;
 			for (i = 0; i < width; i++) {
-				unsigned char g8 = y[j * width + i];
+				unsigned char g8 = y[(__int64)j * width + i];
 				*cur++ = g8; *cur++ = g8; *cur++ = g8; cur++;
 			}
 			line += y_step * (t_width << 2);
@@ -1256,6 +1300,11 @@ void CyuvplayerDlg::OnColor(UINT nID )
 		case ID_COLOR_NV42:
 			menu->CheckMenuItem( ID_COLOR_NV42, MF_CHECKED);
 			m_color = NV42;
+			break;
+
+		case ID_COLOR_P010:
+			menu->CheckMenuItem(ID_COLOR_P010, MF_CHECKED);
+			m_color = P010;
 			break;
 
 		// 10-bit YUV formats
@@ -1389,7 +1438,7 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size_uv = (__int64)width*height;
 	else if (m_color == YUV422 || m_color == NV16 || m_color == NV61)
 		frame_size_uv = (__int64)((width+1)>>1)*height;
-	else if (m_color == YUV420 || m_color == YV12 || m_color == NV12 || m_color == NV21 
+	else if (m_color == YUV420 || m_color == YV12 || m_color == NV12 || m_color == NV21 || m_color == P010
 			|| m_color == YUV420_10LE || m_color == YUV420_10BE
 			|| m_color == YUV420_12LE || m_color == YUV420_12BE
 			|| m_color == YUV420_16LE || m_color == YUV420_16BE)
@@ -1398,7 +1447,8 @@ void CyuvplayerDlg::ComputeFrameSizes(void)
 		frame_size_uv = 0;
 
 	// Adjust for bit depth (10/12/16-bit formats use 2 bytes per sample)
-	if (m_color == YUV420_10LE || m_color == YUV420_10BE
+	if (m_color == P010
+		|| m_color == YUV420_10LE || m_color == YUV420_10BE
 		|| m_color == YUV444_10LE || m_color == YUV444_10BE
 		|| m_color == YUV420_12LE || m_color == YUV420_12BE
 		|| m_color == YUV420_16LE || m_color == YUV420_16BE
@@ -1455,6 +1505,10 @@ bool CyuvplayerDlg::AllocBuffers(void)
 	if( y != NULL ) { delete[] y; y = NULL; }
 	if( u != NULL ) { delete[] u; u = NULL; }
 	if( v != NULL ) { delete[] v; v = NULL; }
+	// The view caches a raw pointer to rgba for mouse-over pixel inspection;
+	// drop it first, or OnMouseMove() reads freed memory until the next frame
+	// is rendered (and forever if this allocation fails).
+	if( OpenGLView != NULL ) OpenGLView->InvalidateImage();
 	if( rgba != NULL ) { delete[] rgba; rgba = NULL; }
 	if( segment != NULL ) { delete[] segment; segment = NULL; }
 	if( misc != NULL ) { delete[] misc; misc = NULL; }
@@ -1505,7 +1559,7 @@ bool CyuvplayerDlg::AllocBuffers(void)
 		misc_size = (__int64)width*height*6;
 	else if (m_color == RGBA64)
 		misc_size = (__int64)width*height*8;
-	else if (m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61
+	else if (m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61 || m_color == P010
 		  || m_color == NV24 || m_color == NV42)
 		misc_size = (__int64)2*frame_size_uv;   // interleaved UV plane
 	else
@@ -1591,6 +1645,14 @@ void CyuvplayerDlg::UpdateParameter()
 	else
 		count = 0;
 
+	// Keep cur inside the range of the new frame count.
+	if (count <= 0)
+		cur = 0;
+	else if (cur >= count)
+		cur = count - 1;
+	else if (cur < 0)
+		cur = 0;
+
 	m_slider.SetRange(0, count);
 	m_slider.SetTicFreq(1);
 }
@@ -1632,7 +1694,7 @@ void CyuvplayerDlg::LoadFrame(void)
 		LoadPacked422();   // row by row: misc rows are stride-padded, see there
 
 	// Semi-planar: Y into y, interleaved UV into misc
-	else if( m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61 || m_color == NV24 || m_color == NV42)
+	else if( m_color == NV12 || m_color == NV21 || m_color == NV16 || m_color == NV61 || m_color == NV24 || m_color == NV42 || m_color == P010)
 	{
 		_read( fd, y,    clamp_read_count(frame_size_y) );
 		_read( fd, misc, clamp_read_count(2*frame_size_uv) );
@@ -1716,8 +1778,10 @@ void CyuvplayerDlg::SavePacked422Raw(bool y_in_second_byte)
 void CyuvplayerDlg::fforward(void)
 {
 
-	if( ++cur >= count )
-		cur = count;
+	if( count <= 0 )
+		cur = 0;
+	else if( ++cur >= count )
+		cur = count - 1;
 
 	LoadFrame();
 }
@@ -2571,8 +2635,11 @@ void CyuvplayerDlg::DrawSegment(void)
 {
 	int i, j, k;
 
+	if (segment == NULL)
+		return;
+
 	// erase segment texture
-	memset(segment, 0, t_width*t_height*4);
+	memset(segment, 0, (size_t)((__int64)t_width*t_height*4));
 
 	if (segment_option & SEGMENT16x16)
 	{
@@ -2585,19 +2652,19 @@ void CyuvplayerDlg::DrawSegment(void)
 					if (j+15 < height && i+k < width)
 					{
 						// horizontal line
-						segment[((j+15)*t_width + i+k )*4   ] = 0;
-						segment[((j+15)*t_width + i+k )*4 +1] = 0;
-						segment[((j+15)*t_width + i+k )*4 +2] = 255;
-						segment[((j+15)*t_width + i+k )*4 +3] = 255;
+						segment[((__int64)(j+15)*t_width + (i+k))*4   ] = 0;
+						segment[((__int64)(j+15)*t_width + (i+k))*4 +1] = 0;
+						segment[((__int64)(j+15)*t_width + (i+k))*4 +2] = 255;
+						segment[((__int64)(j+15)*t_width + (i+k))*4 +3] = 255;
 					}
 					
 					if (j+k < height && i+15 < width)
 					{
 						// vertical line
-						segment[((j+k )*t_width + i+15)*4   ] = 0;
-						segment[((j+k )*t_width + i+15)*4 +1] = 0;
-						segment[((j+k )*t_width + i+15)*4 +2] = 255;
-						segment[((j+k )*t_width + i+15)*4 +3] = 255;
+						segment[((__int64)(j+k)*t_width + (i+15))*4   ] = 0;
+						segment[((__int64)(j+k)*t_width + (i+15))*4 +1] = 0;
+						segment[((__int64)(j+k)*t_width + (i+15))*4 +2] = 255;
+						segment[((__int64)(j+k)*t_width + (i+15))*4 +3] = 255;
 					}
 				}
 			}
@@ -2615,19 +2682,19 @@ void CyuvplayerDlg::DrawSegment(void)
 					if (j+31 < height && i+k < width)
 					{
 						// horizontal line
-						segment[((j+31)*t_width + i+k )*4   ] = 0;
-						segment[((j+31)*t_width + i+k )*4 +1] = 255;
-						segment[((j+31)*t_width + i+k )*4 +2] = 0;
-						segment[((j+31)*t_width + i+k )*4 +3] = 255;
+						segment[((__int64)(j+31)*t_width + (i+k))*4   ] = 0;
+						segment[((__int64)(j+31)*t_width + (i+k))*4 +1] = 255;
+						segment[((__int64)(j+31)*t_width + (i+k))*4 +2] = 0;
+						segment[((__int64)(j+31)*t_width + (i+k))*4 +3] = 255;
 					}
 					
 					if (j+k < height && i+31 < width)
 					{
 						// vertical line
-						segment[((j+k )*t_width + i+31)*4   ] = 0;
-						segment[((j+k )*t_width + i+31)*4 +1] = 255;
-						segment[((j+k )*t_width + i+31)*4 +2] = 0;
-						segment[((j+k )*t_width + i+31)*4 +3] = 255;
+						segment[((__int64)(j+k)*t_width + (i+31))*4   ] = 0;
+						segment[((__int64)(j+k)*t_width + (i+31))*4 +1] = 255;
+						segment[((__int64)(j+k)*t_width + (i+31))*4 +2] = 0;
+						segment[((__int64)(j+k)*t_width + (i+31))*4 +3] = 255;
 					}
 				}
 			}
@@ -2645,19 +2712,19 @@ void CyuvplayerDlg::DrawSegment(void)
 					if (j+63 < height && i+k < width)
 					{
 						// horizontal line
-						segment[((j+63)*t_width + i+k )*4   ] = 255;
-						segment[((j+63)*t_width + i+k )*4 +1] = 0;
-						segment[((j+63)*t_width + i+k )*4 +2] = 0;
-						segment[((j+63)*t_width + i+k )*4 +3] = 255;
+						segment[((__int64)(j+63)*t_width + (i+k))*4   ] = 255;
+						segment[((__int64)(j+63)*t_width + (i+k))*4 +1] = 0;
+						segment[((__int64)(j+63)*t_width + (i+k))*4 +2] = 0;
+						segment[((__int64)(j+63)*t_width + (i+k))*4 +3] = 255;
 					}
 					
 					if (j+k < height && i+63 < width)
 					{
 						// vertical line
-						segment[((j+k )*t_width + i+63)*4   ] = 255;
-						segment[((j+k )*t_width + i+63)*4 +1] = 0;
-						segment[((j+k )*t_width + i+63)*4 +2] = 0;
-						segment[((j+k )*t_width + i+63)*4 +3] = 255;
+						segment[((__int64)(j+k)*t_width + (i+63))*4   ] = 255;
+						segment[((__int64)(j+k)*t_width + (i+63))*4 +1] = 0;
+						segment[((__int64)(j+k)*t_width + (i+63))*4 +2] = 0;
+						segment[((__int64)(j+k)*t_width + (i+63))*4 +3] = 255;
 					}
 				}
 			}

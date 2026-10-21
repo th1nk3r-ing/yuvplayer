@@ -54,6 +54,10 @@ protected:
 	CDC* m_pDC; 
 
 	unsigned char* im;
+	// Number of pixels in the buffer `im` points at (t_width*t_height at the
+	// time of LoadTexture). Stored in 64 bits so the mouse-over bounds check
+	// cannot overflow for very large images.
+	__int64 im_pixels;
 	int width;
 	int height;
 
@@ -89,6 +93,10 @@ public:
 	void ChangeRatio(float ratio);
 	void LoadTexture(unsigned char* rgba);
 	void LoadSegmentTexture(unsigned char* segment);
+	// Drop the pointer to the caller-owned RGBA buffer. Must be called before
+	// (or instead of) passing a buffer that is about to be deleted, otherwise
+	// OnMouseMove() would read freed memory.
+	void InvalidateImage();
 };
 
 

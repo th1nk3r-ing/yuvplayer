@@ -83,9 +83,10 @@
 #define ID_COLOR_RGB555                 40033
 #define ID_COLOR_BGR555                 40034
 #define ID_COLOR_RGBA5551               40035
-#define ID_COLOR_END                    40035
+#define ID_COLOR_P010                   40036
+#define ID_COLOR_END                    40036
 
-// Size IDs moved to 40140+ to avoid overlap with color range 40000-40035
+// Size IDs moved to 40140+ to avoid overlap with color range 40000-40036
 #define ID_SIZE_START                   40140
 #define ID_SIZE_8K						40140
 #define ID_SIZE_4K						40141

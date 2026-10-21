@@ -52,6 +52,7 @@ COpenGLView::COpenGLView()
 	ratio = 1.0;
 
 	im = NULL;
+	im_pixels = 0;
 
 	// Mouse tracking
 	m_trackingMouse = FALSE;
@@ -240,6 +241,7 @@ void COpenGLView::LoadTexture(unsigned char* rgba)
 {
 	// Store pointer for mouse-over pixel reading
 	im = rgba;
+	im_pixels = (rgba != NULL) ? (__int64)t_width * t_height : 0;
 
 	// Check GPU maximum texture size to avoid driver-level failures
 	// (e.g. 16384-wide images on GPUs limited to 8192)
@@ -266,6 +268,12 @@ void COpenGLView::LoadTexture(unsigned char* rgba)
 		loaded[0] = TRUE;
 	}
 	Invalidate(NULL);
+}
+
+void COpenGLView::InvalidateImage()
+{
+	im = NULL;
+	im_pixels = 0;
 }
 
 void COpenGLView::LoadSegmentTexture(unsigned char* segment)
@@ -307,7 +315,7 @@ void COpenGLView::OnMouseMove(UINT nFlags, CPoint point)
 
 	// Convert mouse coordinates to image coordinates
 	// OpenGL scales texture by ratio: tex_coord = window_coord / ratio
-	if (ratio > 0.f && t_width > 0 && t_height > 0 && im != NULL) {
+	if (ratio > 0.f && t_width > 0 && t_height > 0 && im != NULL && im_pixels > 0) {
 		int imgX = (int)(point.x / ratio);
 		int imgY = (int)(point.y / ratio);
 
@@ -317,11 +325,16 @@ void COpenGLView::OnMouseMove(UINT nFlags, CPoint point)
 		if (imgX >= t_width) imgX = t_width - 1;
 		if (imgY >= t_height) imgY = t_height - 1;
 
-		int idx = (imgY * t_width + imgX) * 4;
-		if (idx + 2 < t_width * t_height * 4) {
+		// 64-bit: imgY*t_width*4 overflows int for images wider/taller than
+		// ~16384, which would make the bounds check below accept a bad index.
+		__int64 idx = ((__int64)imgY * t_width + imgX) * 4;
+		if (idx + 2 < im_pixels * 4) {
 			wchar_t buf[256];
 			// Compact format: "filename (x,y) [R,G,B]"
-			wsprintf(buf, L"%s (%d,%d) [%d,%d,%d]",
+			// _snwprintf_s with _TRUNCATE bounds the output to buf: m_savedTitle
+			// can hold a long path, which would overflow the old wsprintf().
+			_snwprintf_s(buf, _countof(buf), _TRUNCATE,
+				L"%s (%d,%d) [%d,%d,%d]",
 				m_savedTitle, imgX, imgY, im[idx], im[idx + 1], im[idx + 2]);
 			CWnd* parent = GetParent();
 			if (parent) parent->SetWindowText(buf);

@@ -256,6 +256,7 @@ BEGIN
             MENUITEM "NV61 (422SP VU)",         ID_COLOR_NV61
             MENUITEM "NV24 (444SP)",            ID_COLOR_NV24
             MENUITEM "NV42 (444SP VU)",         ID_COLOR_NV42
+            MENUITEM "P010 (420SP 10-bit)",     ID_COLOR_P010
         END
         MENUITEM SEPARATOR
         POPUP "RGB / BGR"

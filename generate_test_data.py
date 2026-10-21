@@ -284,6 +284,29 @@ def rgb_to_yuv(r, g, b):
     return y, u, v
 
 
+def save_p010(filename, pixels):
+    """Save as P010 (10-bit 4:2:0 semi-planar, LE/MSB-aligned)"""
+    w, h = WIDTH, HEIGHT
+    chroma_width = (w + 1) // 2
+    chroma_height = (h + 1) // 2
+    y_plane = bytearray(w * h * 2)
+    uv_plane = bytearray(chroma_width * chroma_height * 4)
+
+    for idx, (r, g, b) in enumerate(pixels):
+        x = idx % w
+        y = idx // w
+        y8, u8, v8 = rgb_to_yuv(r, g, b)
+        struct.pack_into('<H', y_plane, idx * 2, y8 << 8)  # MSB-align
+        if (x & 1) == 0 and (y & 1) == 0:
+            uv_idx = ((y // 2) * chroma_width + (x // 2)) * 4
+            struct.pack_into('<HH', uv_plane, uv_idx, u8 << 8, v8 << 8)
+
+    with open(filename, 'wb') as f:
+        f.write(y_plane)
+        f.write(uv_plane)
+    print(f"  Created: {filename} ({os.path.getsize(filename)} bytes)")
+
+
 def save_yvyu(filename, pixels):
     """Save as YVYU packed YUV422 (Y0 V0 Y1 U0)"""
     with open(filename, 'wb') as f:
@@ -420,6 +443,7 @@ def main():
     save_nv16(os.path.join(output_dir, "test_nv61_352x288.yuv"), pixels, vu_order=True)
     save_nv24(os.path.join(output_dir, "test_nv24_352x288.yuv"), pixels)
     save_nv24(os.path.join(output_dir, "test_nv42_352x288.yuv"), pixels, vu_order=True)
+    save_p010(os.path.join(output_dir, "test_p010_352x288.yuv"), pixels)
     
     # Grayscale
     print()

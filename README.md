@@ -1,7 +1,7 @@
 # yuvplayer
 
 Lightweight YUV/RGB raw data viewer with OpenGL rendering.  
-Supports 36 color formats, multiple bit depths, color matrix selection, and real-time pixel inspection.
+Supports 37 color formats, multiple bit depths, color matrix selection, and real-time pixel inspection.
 
 ---
 
@@ -19,6 +19,7 @@ Supports 36 color formats, multiple bit depths, color matrix selection, and real
 * NV12, NV21 (420SP)
 * NV16, NV61 (422SP)
 * NV24, NV42 (444SP)
+* P010 (420SP, 10-bit, little-endian/MSB-aligned)
 
 ### RGB / BGR (8-bit)
 * RGB24 (RGB888), RGB32 (RGBA8888), RGB16 (RGB565)
