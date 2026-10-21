@@ -1,4 +1,4 @@
-/*
+﻿/*
  * Copyright (c) 2010, Tae-young Jung
  * All rights reserved.
  * 
