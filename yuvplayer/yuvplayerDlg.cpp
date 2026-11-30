@@ -740,21 +740,19 @@ void CyuvplayerDlg::yuv2rgb(void)
 	const unsigned char* src;
 
 	int h = height;
-	int y_start, y_end, y_step;
+	int y_start = 0, y_end = h, y_step = 1;
+	int line_step;
 
-	// Vertical flip: if enabled, iterate rows in reverse
+	// Flip: only the destination pointer runs bottom-to-top; reversing source
+	// index and destination pointer together would be an identity mapping.
 	if (m_verticalFlip) {
-		y_start = h - 1;
-		y_end = -1;
-		y_step = -1;
 		// 64-bit: (h-1)*(t_width*4) exceeds INT_MAX once h > 16384 at 32768 wide,
 		// which would turn the pointer negative and write outside the buffer.
 		line = rgba + (__int64)(h - 1) * (t_width << 2);
+		line_step = -(t_width << 2);
 	} else {
-		y_start = 0;
-		y_end = h;
-		y_step = 1;
 		line = rgba;
+		line_step = t_width << 2;
 	}
 
 	// ========== Packed YUV444 (Y U V Y U V ...) ==========
@@ -770,7 +768,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Planar YUV444 ==========
@@ -786,7 +784,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Planar YUV422 ==========
@@ -803,7 +801,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Planar YUV420 + YV12 + Semi-planar NV12/NV21/NV16/NV61/NV24/NV42 ==========
@@ -855,7 +853,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Packed YUV422: UYVY ==========
@@ -881,7 +879,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				}
 				src += 4;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Packed YUV422: YUYV ==========
@@ -905,7 +903,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				}
 				src += 4;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Packed YUV422: YVYU ==========
@@ -929,7 +927,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				}
 				src += 4;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== Packed YUV422: VYUY ==========
@@ -953,7 +951,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				}
 				src += 4;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== P010: 10-bit 4:2:0 semi-planar, little-endian/MSB-aligned ==========
@@ -975,7 +973,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== YUV420 10-bit LE/BE ==========
@@ -994,7 +992,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== YUV444 10-bit LE/BE ==========
@@ -1011,7 +1009,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== YUV420 12/16-bit LE/BE ==========
@@ -1031,7 +1029,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cb[U] + 128) >> 8);
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGB24 (true RGB) ==========
@@ -1044,7 +1042,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[((__int64)j * width + i) * 3 + 2];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGB32 (true RGBA) ==========
@@ -1057,7 +1055,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[((__int64)j * width + i) * 4 + 2];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGB16 (RGB565) ==========
@@ -1072,7 +1070,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = (p & 0x1F) << 3;
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGB555 (XRGB1555: bit15 unused, R=14-10, G=9-5, B=4-0) ==========
@@ -1087,7 +1085,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = (p & 0x1F) << 3;
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGBA5551 (R=15-11, G=10-6, B=5-1, A=0) ==========
@@ -1102,7 +1100,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = ((p >> 1) & 0x1F) << 3;
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== BGR24 ==========
@@ -1115,7 +1113,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[((__int64)j * width + i) * 3 + 0];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== BGR32 ==========
@@ -1128,7 +1126,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[((__int64)j * width + i) * 4 + 0];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== BGR16 ==========
@@ -1143,7 +1141,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = ((p >> 11) & 0x1F) << 3;
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== BGR555 (bit15 unused, B=14-10, G=9-5, R=4-0) ==========
@@ -1158,7 +1156,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = ((p >> 10) & 0x1F) << 3;
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGB48 ==========
@@ -1172,7 +1170,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[offset + 5];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== RGBA64 ==========
@@ -1186,7 +1184,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				*cur++ = misc[offset + 5];
 				cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== GRAY16 ==========
@@ -1197,7 +1195,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				unsigned char g8 = y[((__int64)j * width + i) * 2 + 1];
 				*cur++ = g8; *cur++ = g8; *cur++ = g8; cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 	// ========== YYY (8-bit grayscale) ==========
@@ -1208,7 +1206,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 				unsigned char g8 = y[(__int64)j * width + i];
 				*cur++ = g8; *cur++ = g8; *cur++ = g8; cur++;
 			}
-			line += y_step * (t_width << 2);
+			line += line_step;
 		}
 	}
 }
