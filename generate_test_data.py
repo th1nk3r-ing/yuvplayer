@@ -451,7 +451,7 @@ def main():
     save_gray16(os.path.join(output_dir, "test_gray16_352x288.raw"), pixels)
     
     print()
-    print("Done! Open these files in YUVplayer and select the appropriate format.")
+    print("Done! Open these files in YUVplayer; their formats are detected from the filenames.")
     print("Expected: Color bars at top, RGB gradient in middle, checkerboard at bottom.")
 
 if __name__ == "__main__":

@@ -47,7 +47,12 @@ Supports 37 color formats, multiple bit depths, color matrix selection, and real
 * **Segment Overlay**: 64x64 / 32x32 / 16x16 grid markers
 * **Save**: frame as YUV444/422/420 or BMP
 * **Auto Size Detection**: from filename patterns (CIF, VGA, 1080p, 4K, etc.)
+* **Auto Format Detection**: from filename or extension (e.g. `frame_1920x1080_nv12.yuv`, `frame.rgba`)
 * **Drag & Drop**: open file by dropping onto the window
+
+Format names are case-insensitive and separated by characters such as `_`, `-`, or `.`.
+The filename takes precedence over the extension; when no format is recognized, the current format is retained.
+Unqualified `rgb`, `rgba`, `bgr`, and `bgra` mean RGB24, RGB32, BGR24, and BGR32 respectively.
 
 ---
 

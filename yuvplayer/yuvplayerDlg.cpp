@@ -80,6 +80,126 @@ typedef struct
 
 } size_info_t;
 
+typedef struct
+{
+	const wchar_t* name;
+	color_format color;
+	UINT color_id;
+} filename_format_t;
+
+static const filename_format_t filename_formats[] = {
+	{ L"yuv420", YUV420, ID_COLOR_YUV420 },
+	{ L"yuv420p", YUV420, ID_COLOR_YUV420 },
+	{ L"i420", YUV420, ID_COLOR_YUV420 },
+	{ L"yv12", YV12, ID_COLOR_YV12 },
+	{ L"yuv422", YUV422, ID_COLOR_YUV422 },
+	{ L"yuv422p", YUV422, ID_COLOR_YUV422 },
+	{ L"yuv444", YUV444, ID_COLOR_YUV444 },
+	{ L"yuv444p", YUV444, ID_COLOR_YUV444 },
+	{ L"packed_yuv444", PACKED_YUV444, ID_COLOR_PACKEDYUV444 },
+	{ L"packedyuv444", PACKED_YUV444, ID_COLOR_PACKEDYUV444 },
+	{ L"uyvy", UYVY, ID_COLOR_UYVY },
+	{ L"yuyv", YUYV, ID_COLOR_YUYV },
+	{ L"yuy2", YUYV, ID_COLOR_YUYV },
+	{ L"yvyu", YVYU, ID_COLOR_YVYU },
+	{ L"vyuy", VYUY, ID_COLOR_VYUY },
+	{ L"nv12", NV12, ID_COLOR_NV12 },
+	{ L"nv21", NV21, ID_COLOR_NV21 },
+	{ L"nv16", NV16, ID_COLOR_NV16 },
+	{ L"nv61", NV61, ID_COLOR_NV61 },
+	{ L"nv24", NV24, ID_COLOR_NV24 },
+	{ L"nv42", NV42, ID_COLOR_NV42 },
+	{ L"p010", P010, ID_COLOR_P010 },
+	{ L"p010le", P010, ID_COLOR_P010 },
+	{ L"yuv420_10le", YUV420_10LE, ID_COLOR_YUV420_10LE },
+	{ L"yuv420_10be", YUV420_10BE, ID_COLOR_YUV420_10BE },
+	{ L"yuv444_10le", YUV444_10LE, ID_COLOR_YUV444_10LE },
+	{ L"yuv444_10be", YUV444_10BE, ID_COLOR_YUV444_10BE },
+	{ L"yuv420_12le", YUV420_12LE, ID_COLOR_YUV420_12LE },
+	{ L"yuv420_12be", YUV420_12BE, ID_COLOR_YUV420_12BE },
+	{ L"yuv420_16le", YUV420_16LE, ID_COLOR_YUV420_16LE },
+	{ L"yuv420_16be", YUV420_16BE, ID_COLOR_YUV420_16BE },
+	{ L"yuv420p10le", YUV420_10LE, ID_COLOR_YUV420_10LE },
+	{ L"yuv420p10be", YUV420_10BE, ID_COLOR_YUV420_10BE },
+	{ L"yuv444p10le", YUV444_10LE, ID_COLOR_YUV444_10LE },
+	{ L"yuv444p10be", YUV444_10BE, ID_COLOR_YUV444_10BE },
+	{ L"yuv420p12le", YUV420_12LE, ID_COLOR_YUV420_12LE },
+	{ L"yuv420p12be", YUV420_12BE, ID_COLOR_YUV420_12BE },
+	{ L"yuv420p16le", YUV420_16LE, ID_COLOR_YUV420_16LE },
+	{ L"yuv420p16be", YUV420_16BE, ID_COLOR_YUV420_16BE },
+	{ L"rgb", RGB24, ID_COLOR_RGB24 },
+	{ L"rgb24", RGB24, ID_COLOR_RGB24 },
+	{ L"rgb888", RGB24, ID_COLOR_RGB24 },
+	{ L"rgb32", RGB32, ID_COLOR_RGB32 },
+	{ L"rgba", RGB32, ID_COLOR_RGB32 },
+	{ L"rgba8888", RGB32, ID_COLOR_RGB32 },
+	{ L"rgb16", RGB16, ID_COLOR_RGB16 },
+	{ L"rgb565", RGB16, ID_COLOR_RGB16 },
+	{ L"rgb555", RGB555, ID_COLOR_RGB555 },
+	{ L"rgba5551", RGBA5551, ID_COLOR_RGBA5551 },
+	{ L"bgr", BGR24, ID_COLOR_BGR24 },
+	{ L"bgr24", BGR24, ID_COLOR_BGR24 },
+	{ L"bgr888", BGR24, ID_COLOR_BGR24 },
+	{ L"bgr32", BGR32, ID_COLOR_BGR32 },
+	{ L"bgra", BGR32, ID_COLOR_BGR32 },
+	{ L"bgra8888", BGR32, ID_COLOR_BGR32 },
+	{ L"bgr16", BGR16, ID_COLOR_BGR16 },
+	{ L"bgr565", BGR16, ID_COLOR_BGR16 },
+	{ L"bgr555", BGR555, ID_COLOR_BGR555 },
+	{ L"rgb48", RGB48, ID_COLOR_RGB48 },
+	{ L"rgba64", RGBA64, ID_COLOR_RGBA64 },
+	{ L"y", YYY, ID_COLOR_Y },
+	{ L"gray", YYY, ID_COLOR_Y },
+	{ L"gray8", YYY, ID_COLOR_Y },
+	{ L"gray16", GRAY16, ID_COLOR_GRAY16 },
+};
+
+static const filename_format_t* guess_filename_format(const wchar_t* path)
+{
+	const wchar_t* file = path;
+	for (const wchar_t* p = path; *p; ++p) {
+		if (*p == L'\\' || *p == L'/')
+			file = p + 1;
+	}
+
+	const wchar_t* end = file + wcslen(file);
+	const wchar_t* extension = wcsrchr(file, L'.');
+	// pass 0: multi-char names; pass 1: single-char fallback ("y" only fires
+	// when no other token matched anywhere in the filename or extension)
+	for (int pass = 0; pass < 2; ++pass) {
+		for (int part = 0; part < 2; ++part) {
+			const wchar_t* begin = part == 0 ? file : (extension ? extension + 1 : end);
+			const wchar_t* limit = part == 0 && extension ? extension : end;
+			for (const wchar_t* p = begin; p < limit; ++p) {
+				if (p != begin && iswalnum(static_cast<wint_t>(p[-1])))
+					continue;
+
+				const filename_format_t* best = NULL;
+				size_t best_len = 0;
+				for (size_t i = 0; i < sizeof(filename_formats) / sizeof(filename_formats[0]); ++i) {
+					const filename_format_t* format = &filename_formats[i];
+					size_t len = wcslen(format->name);
+					if ((pass == 0) == (len == 1)
+						|| len <= best_len || len > static_cast<size_t>(limit - p)
+						|| (p + len < limit && iswalnum(static_cast<wint_t>(p[len]))))
+						continue;
+
+					size_t j = 0;
+					while (j < len && towlower(static_cast<wint_t>(p[j])) == format->name[j])
+						++j;
+					if (j == len) {
+						best = format;
+						best_len = len;
+					}
+				}
+				if (best)
+					return best;
+			}
+		}
+	}
+	return NULL;
+}
+
 #ifdef SUPPORT_PCRE
 static const size_info_t size_info[] = {
 	{ L"8K", 7680, 4320, ID_SIZE_8K },
@@ -376,13 +496,13 @@ void CyuvplayerDlg::OnOpen()
 	CFileDialog	dlg(
 			TRUE, _T("YUV"), NULL,
 			OFN_HIDEREADONLY|OFN_OVERWRITEPROMPT|OFN_ALLOWMULTISELECT, 
-			_T("All Supported (*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21)|*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21|")
+			_T("All Supported (*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010;*.rgb24;*.rgb32;*.bgr24;*.bgr32)|*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010;*.rgb24;*.rgb32;*.bgr24;*.bgr32|")
 			_T("YUV Files (*.yuv)|*.yuv|")
 			_T("Raw Image (*.raw;*.img)|*.raw;*.img|")
-			_T("RGB/BGR (*.rgb;*.bgr;*.rgba;*.bgra)|*.rgb;*.bgr;*.rgba;*.bgra|")
+			_T("RGB/BGR (*.rgb;*.bgr;*.rgba;*.bgra;*.rgb24;*.rgb32;*.bgr24;*.bgr32)|*.rgb;*.bgr;*.rgba;*.bgra;*.rgb24;*.rgb32;*.bgr24;*.bgr32|")
 			_T("Grayscale (*.gray)|*.gray|")
 			_T("High Bit-depth (*.yuv10;*.yuv12;*.yuv16)|*.yuv10;*.yuv12;*.yuv16|")
-			_T("Semi-planar (*.nv12;*.nv21)|*.nv12;*.nv21|")
+			_T("Semi-planar (*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010)|*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010|")
 			_T("All Files (*.*)|*.*|")
 			);
 
@@ -2013,6 +2133,16 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 	started = FALSE;
 	cur = 0;
 
+	const filename_format_t* format = guess_filename_format(path);
+	bool format_changed = format && format->color != m_color;
+	bool resized = false;
+	if (format) {
+		m_color = format->color;
+		for (int i = ID_COLOR_START; i <= ID_COLOR_END; ++i)
+			menu->CheckMenuItem(i, MF_UNCHECKED);
+		menu->CheckMenuItem(format->color_id, MF_CHECKED);
+	}
+
 	// get filename
 	if ((file = wcsrchr(path, L'\\')) == NULL)
 		file = path;
@@ -2048,6 +2178,7 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 
 					// reallocate memory
 					Resize(size_info[i].width, size_info[i].height);
+					resized = true;
 
 					break;
 				}
@@ -2066,6 +2197,7 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 
 				// reallocate memory
 				Resize(w, h);
+				resized = true;
 			}
 		}
 
@@ -2083,6 +2215,7 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 			{
 				// 匹配成功，执行 UI 更新和缩放
 				this->_UpdateSizeUIAndResize(menu, size_info[i].width, size_info[i].height, size_info[i].size_id);
+				resized = true;
 				matched = true;
 				break;
 			}
@@ -2106,6 +2239,7 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 				if (this->_TryParseResolution(startSearch, w, h)) {
 					if (w > 0 && h > 0) {
 						this->_UpdateSizeUIAndResize(menu, w, h, 0);
+						resized = true;
 						matched = true;
 						break;
 					}
@@ -2116,6 +2250,10 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 	}
 #endif
 
+	if (format_changed && !resized) {
+		AllocBuffers();
+		DrawSegment();
+	}
 	UpdateParameter();
 	LoadFrame();
 }
