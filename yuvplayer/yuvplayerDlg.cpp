@@ -154,6 +154,60 @@ static const filename_format_t filename_formats[] = {
 	{ L"gray16", GRAY16, ID_COLOR_GRAY16 },
 };
 
+// An explicit bit-depth marker the table does not cover, e.g. "10bit" or "16le".
+static bool is_bit_depth_token(const wchar_t* p, const wchar_t* limit)
+{
+	int digits = 0;
+	while (p + digits < limit && iswdigit(static_cast<wint_t>(p[digits])))
+		++digits;
+
+	if (digits != 2)
+		return false;
+
+	const int value = (p[0] - L'0') * 10 + (p[1] - L'0');
+	const wchar_t* q = p + 2;
+	if (q == limit || (value != 10 && value != 12 && value != 16))
+		return false;
+
+	wchar_t suffix[4] = { 0, 0, 0, 0 };
+	for (int i = 0; i < 3 && q + i < limit; ++i)
+		suffix[i] = static_cast<wchar_t>(towlower(static_cast<wint_t>(q[i])));
+	return wcscmp(suffix, L"bit") == 0 || wcscmp(suffix, L"le") == 0
+		|| wcscmp(suffix, L"be") == 0;
+}
+
+// Formats whose name already states their depth.
+static bool has_native_bit_depth(color_format color)
+{
+	switch (color) {
+	case P010:
+	case YUV420_10LE: case YUV420_10BE:
+	case YUV444_10LE: case YUV444_10BE:
+	case YUV420_12LE: case YUV420_12BE:
+	case YUV420_16LE: case YUV420_16BE:
+	case RGB16: case RGB555: case RGBA5551:
+	case BGR16: case BGR555:
+	case RGB48: case RGBA64: case GRAY16:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static const wchar_t* next_token(const wchar_t* p, const wchar_t* limit)
+{
+	while (p < limit && !iswalnum(static_cast<wint_t>(*p)))
+		++p;
+	return p < limit ? p : NULL;
+}
+
+static const wchar_t* token_end(const wchar_t* p, const wchar_t* limit)
+{
+	while (p < limit && iswalnum(static_cast<wint_t>(*p)))
+		++p;
+	return p;
+}
+
 static const filename_format_t* guess_filename_format(const wchar_t* path)
 {
 	const wchar_t* file = path;
@@ -192,8 +246,31 @@ static const filename_format_t* guess_filename_format(const wchar_t* path)
 						best_len = len;
 					}
 				}
-				if (best)
+				if (best) {
+					const wchar_t* q = p + best_len;
+					const wchar_t* tok_limit = limit;
+					const wchar_t* next = q < limit ? next_token(q, limit) : NULL;
+					if (q == limit && part == 0 && extension) {
+						next = next_token(extension + 1, end);
+						tok_limit = end;
+					}
+
+					const wchar_t* prev_end = p;
+					while (prev_end > begin && !iswalnum(static_cast<wint_t>(prev_end[-1])))
+						--prev_end;
+					const wchar_t* prev = prev_end;
+					while (prev > begin && iswalnum(static_cast<wint_t>(prev[-1])))
+						--prev;
+
+					if (!has_native_bit_depth(best->color)
+						&& ((next != NULL && is_bit_depth_token(next, token_end(next, tok_limit)))
+							|| (prev < prev_end && is_bit_depth_token(prev, prev_end)))) {
+						// Skip the token so "yuv444" is not matched inside "packed_yuv444".
+						p = q - 1;
+						continue;
+					}
 					return best;
+				}
 			}
 		}
 	}
@@ -456,7 +533,7 @@ void CyuvplayerDlg::Resize(int width, int height)
 	AllocBuffers();
 
 	UpdateParameter();
-	OpenGLView->SetParam( t_width, t_height, ratio);
+	OpenGLView->SetParam( width, height, ratio);
 	
 	DrawSegment();
 	LoadFrame();
@@ -496,13 +573,13 @@ void CyuvplayerDlg::OnOpen()
 	CFileDialog	dlg(
 			TRUE, _T("YUV"), NULL,
 			OFN_HIDEREADONLY|OFN_OVERWRITEPROMPT|OFN_ALLOWMULTISELECT, 
-			_T("All Supported (*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010;*.rgb24;*.rgb32;*.bgr24;*.bgr32)|*.yuv;*.raw;*.img;*.rgb;*.bgr;*.rgba;*.bgra;*.gray;*.yuv10;*.yuv12;*.yuv16;*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010;*.rgb24;*.rgb32;*.bgr24;*.bgr32|")
-			_T("YUV Files (*.yuv)|*.yuv|")
+			_T("All Supported (*.yuv*;*.raw;*.img;*.rgb*;*.bgr*;*.gray*;*.nv*;*.p010*;*.i420;*.yv12;*.uyvy;*.yuyv;*.yuy2;*.yvyu;*.vyuy)|*.yuv*;*.raw;*.img;*.rgb*;*.bgr*;*.gray*;*.nv*;*.p010*;*.i420;*.yv12;*.uyvy;*.yuyv;*.yuy2;*.yvyu;*.vyuy|")
+			_T("YUV Files (*.yuv*;*.i420;*.yv12;*.uyvy;*.yuyv;*.yuy2;*.yvyu;*.vyuy)|*.yuv*;*.i420;*.yv12;*.uyvy;*.yuyv;*.yuy2;*.yvyu;*.vyuy|")
 			_T("Raw Image (*.raw;*.img)|*.raw;*.img|")
-			_T("RGB/BGR (*.rgb;*.bgr;*.rgba;*.bgra;*.rgb24;*.rgb32;*.bgr24;*.bgr32)|*.rgb;*.bgr;*.rgba;*.bgra;*.rgb24;*.rgb32;*.bgr24;*.bgr32|")
-			_T("Grayscale (*.gray)|*.gray|")
-			_T("High Bit-depth (*.yuv10;*.yuv12;*.yuv16)|*.yuv10;*.yuv12;*.yuv16|")
-			_T("Semi-planar (*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010)|*.nv12;*.nv21;*.nv16;*.nv61;*.nv24;*.nv42;*.p010|")
+			_T("RGB/BGR (*.rgb*;*.bgr*)|*.rgb*;*.bgr*|")
+			_T("Grayscale (*.gray*)|*.gray*|")
+			_T("High Bit-depth (*.yuv*10*;*.yuv*12*;*.yuv*16*;*.p010*;*.rgb48;*.rgba64;*.gray16)|*.yuv*10*;*.yuv*12*;*.yuv*16*;*.p010*;*.rgb48;*.rgba64;*.gray16|")
+			_T("Semi-planar (*.nv*;*.p010*)|*.nv*;*.p010*|")
 			_T("All Files (*.*)|*.*|")
 			);
 
@@ -753,13 +830,8 @@ void CyuvplayerDlg::OnVerticalFlip()
 {
 	m_verticalFlip = !m_verticalFlip;
 	menu->CheckMenuItem(ID_FLIP_VERTICAL, m_verticalFlip ? MF_CHECKED : MF_UNCHECKED);
-	// Buffers are all-or-nothing: after a failed AllocBuffers() every pointer is
-	// NULL, so re-rendering here would dereference NULL. Keep the flag change
-	// itself, so the flip still applies once a smaller size is loaded.
-	if (fd >= 0 && y != NULL && rgba != NULL) {
-		yuv2rgb();
-		OpenGLView->LoadTexture(rgba);
-	}
+	OpenGLView->SetFlip(m_verticalFlip);
+	OpenGLView->Invalidate(NULL);
 }
 
 // ========== Initialize yuv2rgb Lookup Tables ==========
@@ -842,7 +914,7 @@ static inline int read16(const unsigned char* p, int bigEndian)
 // so clamp before indexing to avoid an out-of-bounds read.
 static inline int to_lut_index(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 
-// ========== yuv2rgb with LUT, range/matrix support, and vertical flip ==========
+// ========== yuv2rgb with LUT and range/matrix support ==========
 void CyuvplayerDlg::yuv2rgb(void)
 {
 	// Allocation failed earlier (all buffers are all-or-nothing): rendering is
@@ -860,24 +932,14 @@ void CyuvplayerDlg::yuv2rgb(void)
 	const unsigned char* src;
 
 	int h = height;
-	int y_start = 0, y_end = h, y_step = 1;
 	int line_step;
 
-	// Flip: only the destination pointer runs bottom-to-top; reversing source
-	// index and destination pointer together would be an identity mapping.
-	if (m_verticalFlip) {
-		// 64-bit: (h-1)*(t_width*4) exceeds INT_MAX once h > 16384 at 32768 wide,
-		// which would turn the pointer negative and write outside the buffer.
-		line = rgba + (__int64)(h - 1) * (t_width << 2);
-		line_step = -(t_width << 2);
-	} else {
-		line = rgba;
-		line_step = t_width << 2;
-	}
+	line = rgba;
+	line_step = t_width << 2;
 
 	// ========== Packed YUV444 (Y U V Y U V ...) ==========
 	if (m_color == PACKED_YUV444) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = misc[((__int64)j * width + i) * 3];
@@ -893,7 +955,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== Planar YUV444 ==========
 	else if (m_color == YUV444) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = y[(__int64)j * width + i];
@@ -910,7 +972,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== Planar YUV422 ==========
 	else if (m_color == YUV422) {
 		stride_uv = (width + 1) >> 1;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = y[(__int64)j * width + i];
@@ -929,7 +991,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		  || m_color == NV16 || m_color == NV61 || m_color == NV24 || m_color == NV42) {
 		stride_uv = (width + 1) >> 1;
 		const __int64 uv_stride = (__int64)2 * stride_uv;   // NV* interleaved UV row bytes
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = y[(__int64)j * width + i];
@@ -981,9 +1043,9 @@ void CyuvplayerDlg::yuv2rgb(void)
 		// Row stride in misc is ceil(width/2)*4: reset src per row so odd
 		// widths keep gathering from the row's own data (see LoadPacked422).
 		const __int64 row_bytes = (__int64)((width+1)/2)*4;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
-			src = misc + (__int64)j*row_bytes;   // j is the real row number (flip-safe)
+			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
 				U = src[0];  Y = src[1];  V = src[2];
 				*cur++ = clip((m_lut_cy[Y] + m_lut_cr[V] + 128) >> 8);
@@ -1005,7 +1067,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== Packed YUV422: YUYV ==========
 	else if (m_color == YUYV) {
 		const __int64 row_bytes = (__int64)((width+1)/2)*4;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
@@ -1029,7 +1091,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== Packed YUV422: YVYU ==========
 	else if (m_color == YVYU) {
 		const __int64 row_bytes = (__int64)((width+1)/2)*4;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
@@ -1053,7 +1115,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== Packed YUV422: VYUY ==========
 	else if (m_color == VYUY) {
 		const __int64 row_bytes = (__int64)((width+1)/2)*4;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			src = misc + (__int64)j*row_bytes;
 			for (i = 0; i < width; i += 2) {
@@ -1077,7 +1139,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== P010: 10-bit 4:2:0 semi-planar, little-endian/MSB-aligned ==========
 	else if (m_color == P010) {
 		const __int64 uv_row_bytes = (__int64)((width + 1) >> 1) * 4;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			const __int64 y_row_bytes = (__int64)j * width * 2;
 			const __int64 uv_row_offset = (__int64)(j >> 1) * uv_row_bytes;
@@ -1101,7 +1163,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		int isBE = (m_color == YUV420_10BE);
 		// 16-bit chroma samples: row stride is 2*ceil(width/2) bytes (odd widths padded)
 		const __int64 uv_row = (__int64)2 * ((width + 1) >> 1);
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> 2); // 10-bit → 8-bit
@@ -1118,7 +1180,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== YUV444 10-bit LE/BE ==========
 	else if (m_color == YUV444_10LE || m_color == YUV444_10BE) {
 		int isBE = (m_color == YUV444_10BE);
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> 2);
@@ -1138,7 +1200,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 		int isBE = (m_color == YUV420_12BE || m_color == YUV420_16BE);
 		int shift = (m_color == YUV420_12LE || m_color == YUV420_12BE) ? 4 : 8;
 		const __int64 uv_row = (__int64)2 * ((width + 1) >> 1);   // see YUV420_10 above
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				Y = to_lut_index(read16(&y[((__int64)j * width + i) * 2], isBE) >> shift);
@@ -1154,7 +1216,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== RGB24 (true RGB) ==========
 	else if (m_color == RGB24) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				*cur++ = misc[((__int64)j * width + i) * 3 + 0];
@@ -1167,7 +1229,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== RGB32 (true RGBA) ==========
 	else if (m_color == RGB32) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				*cur++ = misc[((__int64)j * width + i) * 4 + 0];
@@ -1181,7 +1243,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== RGB16 (RGB565) ==========
 	else if (m_color == RGB16) {
 		rgb16 = (unsigned short*)misc;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned short p = rgb16[(__int64)j * width + i];
@@ -1196,7 +1258,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== RGB555 (XRGB1555: bit15 unused, R=14-10, G=9-5, B=4-0) ==========
 	else if (m_color == RGB555) {
 		rgb16 = (unsigned short*)misc;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned short p = rgb16[(__int64)j * width + i];
@@ -1211,7 +1273,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== RGBA5551 (R=15-11, G=10-6, B=5-1, A=0) ==========
 	else if (m_color == RGBA5551) {
 		rgb16 = (unsigned short*)misc;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned short p = rgb16[(__int64)j * width + i];
@@ -1225,7 +1287,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== BGR24 ==========
 	else if (m_color == BGR24) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				*cur++ = misc[((__int64)j * width + i) * 3 + 2];
@@ -1238,7 +1300,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== BGR32 ==========
 	else if (m_color == BGR32) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				*cur++ = misc[((__int64)j * width + i) * 4 + 2];
@@ -1252,7 +1314,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== BGR16 ==========
 	else if (m_color == BGR16) {
 		rgb16 = (unsigned short*)misc;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned short p = rgb16[(__int64)j * width + i];
@@ -1267,7 +1329,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	// ========== BGR555 (bit15 unused, B=14-10, G=9-5, R=4-0) ==========
 	else if (m_color == BGR555) {
 		rgb16 = (unsigned short*)misc;
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned short p = rgb16[(__int64)j * width + i];
@@ -1281,7 +1343,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== RGB48 ==========
 	else if (m_color == RGB48) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				__int64 offset = ((__int64)j * width + i) * 6;
@@ -1295,7 +1357,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== RGBA64 ==========
 	else if (m_color == RGBA64) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				__int64 offset = ((__int64)j * width + i) * 8;
@@ -1309,7 +1371,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== GRAY16 ==========
 	else if (m_color == GRAY16) {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned char g8 = y[((__int64)j * width + i) * 2 + 1];
@@ -1320,7 +1382,7 @@ void CyuvplayerDlg::yuv2rgb(void)
 	}
 	// ========== YYY (8-bit grayscale) ==========
 	else {
-		for (j = y_start; j != y_end; j += y_step) {
+		for (j = 0; j < h; j++) {
 			cur = line;
 			for (i = 0; i < width; i++) {
 				unsigned char g8 = y[(__int64)j * width + i];
@@ -2123,11 +2185,20 @@ void CyuvplayerDlg::FileOpen( wchar_t* path )
 #endif
 
 	StopTimer();
-	
+
+	int newfd = -1;
+	if( _wsopen_s( &newfd, path, O_RDONLY|O_BINARY, _SH_DENYNO, 0) != 0 ){
+		wchar_t buf[MAX_PATH_LEN];
+		_snwprintf_s( buf, _countof(buf), _TRUNCATE, L"Can't Open %s", path );
+		MessageBox( buf );
+		if( started )
+			StartTimer();
+		return;
+	}
+
 	if( fd > -1 )
 		_close(fd);
-
-	_wsopen_s( &fd, path, O_RDONLY|O_BINARY, _SH_DENYNO, 0);
+	fd = newfd;
 	UpdateFilename( path );
 
 	started = FALSE;

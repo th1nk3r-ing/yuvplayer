@@ -80,6 +80,9 @@ protected:
 	// Texture size limit warning flag
 	BOOL m_warnedTexLimit;
 
+	BOOL m_verticalFlip;
+	int m_imageHeight;
+
 public:
 	afx_msg BOOL PreCreateWindow(CREATESTRUCT& cs);
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);
@@ -90,6 +93,7 @@ public:
 	afx_msg BOOL OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message);
 	virtual LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam);
 	void SetParam(int width, int height, float ratio);
+	void SetFlip(BOOL flip);
 	void ChangeRatio(float ratio);
 	void LoadTexture(unsigned char* rgba);
 	void LoadSegmentTexture(unsigned char* segment);

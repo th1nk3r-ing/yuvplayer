@@ -58,6 +58,9 @@ COpenGLView::COpenGLView()
 	m_trackingMouse = FALSE;
 	m_savedTitle[0] = L'\0';
 	m_warnedTexLimit = FALSE;
+
+	m_verticalFlip = FALSE;
+	m_imageHeight = 0;
 }
 
 COpenGLView::~COpenGLView()
@@ -86,21 +89,33 @@ void COpenGLView::OnDraw(CDC* pDC)
 	// TODO: add draw code here	
 	glClear(GL_COLOR_BUFFER_BIT);		// clear screen and depth buffer
 
+	// Flip the visible rows only, not the padded texture.
+	int qh = t_height;
+	float v0 = 0.f, v1 = 1.f;
+	if (t_height > 0 && m_imageHeight > 0) {
+		qh = m_imageHeight;
+		v1 = (float)m_imageHeight / t_height;
+		if (m_verticalFlip) {
+			v0 = v1;
+			v1 = 0.f;
+		}
+	}
+
 	for (i = 0 ; i < 2 ; i++)
 	{
 		if( loaded[i] ){
 			glBindTexture( GL_TEXTURE_2D, texture[i]);
 			glBegin(GL_QUADS);
-				glTexCoord2f( 0.f, 0.f );
+				glTexCoord2f( 0.f, v0 );
 				glVertex3i( 0, 0, i);
 
-				glTexCoord2f( 0.f, 1.f );
-				glVertex3i( 0, t_height, i);
+				glTexCoord2f( 0.f, v1 );
+				glVertex3i( 0, qh, i);
 
-				glTexCoord2f( 1.f, 1.f );
-				glVertex3i( t_width, t_height, i);
+				glTexCoord2f( 1.f, v1 );
+				glVertex3i( t_width, qh, i);
 
-				glTexCoord2f( 1.f, 0.f );
+				glTexCoord2f( 1.f, v0 );
 				glVertex3i( t_width, 0, i);
 			glEnd();
 		}
@@ -232,9 +247,15 @@ void COpenGLView::SetParam(int width, int height, float ratio)
 	for( t_height = 2 ; t_height < height ; t_height *= 2 );
 
 	this->ratio = ratio;
+	m_imageHeight = height;
 	
 	loaded[0] = FALSE;
 	loaded[1] = FALSE;
+}
+
+void COpenGLView::SetFlip(BOOL flip)
+{
+	m_verticalFlip = flip;
 }
 
 void COpenGLView::LoadTexture(unsigned char* rgba)
@@ -324,6 +345,12 @@ void COpenGLView::OnMouseMove(UINT nFlags, CPoint point)
 		if (imgY < 0) imgY = 0;
 		if (imgX >= t_width) imgX = t_width - 1;
 		if (imgY >= t_height) imgY = t_height - 1;
+
+		// Display row -> source row.
+		if (m_verticalFlip && m_imageHeight > 0) {
+			imgY = m_imageHeight - 1 - imgY;
+			if (imgY < 0) imgY = 0;
+		}
 
 		// 64-bit: imgY*t_width*4 overflows int for images wider/taller than
 		// ~16384, which would make the bounds check below accept a bad index.

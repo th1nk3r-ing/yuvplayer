@@ -40,8 +40,8 @@ Supports 37 color formats, multiple bit depths, color matrix selection, and real
 * **Color Range**: Limited (16-235) / Full (0-255)
 * **Color Matrix**: BT.601 (SD), BT.709 (HD), BT.2020 (UHD)
 * **Zoom**: 4:1 ~ 1:8
-* **Vertical Flip**: toggle for bottom-up formats
-* **Real-time Pixel Info**: mouse hover shows (x,y) and [R,G,B] in title bar
+* **Vertical Flip**: toggle the displayed row order (view only; saved frames keep source orientation)
+* **Real-time Pixel Info**: mouse hover shows source (x,y) and [R,G,B] in title bar
 * **Frame Navigation**: menu (Frame menu), slider, keyboard (`→`/`←`, `d`/`f`), goto dialog
 * **Playback**: play/pause at 30 fps
 * **Segment Overlay**: 64x64 / 32x32 / 16x16 grid markers
@@ -50,8 +50,10 @@ Supports 37 color formats, multiple bit depths, color matrix selection, and real
 * **Auto Format Detection**: from filename or extension (e.g. `frame_1920x1080_nv12.yuv`, `frame.rgba`)
 * **Drag & Drop**: open file by dropping onto the window
 
-Format names are case-insensitive and separated by characters such as `_`, `-`, or `.`.
-The filename takes precedence over the extension; when no format is recognized, the current format is retained.
+Format names are case-insensitive and must be delimited by non-alphanumeric characters. Multi-character names win over the
+single-character `y` fallback; when several tokens match, the leftmost one wins. A name adjacent to an explicit bit-depth
+marker (e.g. `yuv420_10bit`, `10bit_yuv420`) is not auto-detected as the base format; detection continues with a
+non-adjacent format token, or keeps the current format.
 Unqualified `rgb`, `rgba`, `bgr`, and `bgra` mean RGB24, RGB32, BGR24, and BGR32 respectively.
 
 ---
