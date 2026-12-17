@@ -83,6 +83,13 @@ protected:
 	BOOL m_verticalFlip;
 	int m_imageHeight;
 
+	// View transform (pan / zoom) in view pixels
+	float m_scale;
+	float m_offsetX;
+	float m_offsetY;
+	BOOL m_dragging;
+	CPoint m_lastDragPoint;
+
 public:
 	afx_msg BOOL PreCreateWindow(CREATESTRUCT& cs);
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);
@@ -90,10 +97,19 @@ public:
 	afx_msg void OnDestroy();
 	afx_msg BOOL OnEraseBkgnd(CDC* pDC);
 	afx_msg void OnMouseMove(UINT nFlags, CPoint point);
+	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
+	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
+	afx_msg void OnCaptureChanged(CWnd* pWnd);
 	afx_msg BOOL OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message);
 	virtual LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam);
-	void SetParam(int width, int height, float ratio);
+	void SetParam(int imageWidth, int imageHeight, int texWidth, int texHeight, float scale);
 	void SetFlip(BOOL flip);
+	void SetScaleAt(float scale, float imageX, float imageY, int viewX, int viewY);
+	void ViewToImage(int viewX, int viewY, float* imageX, float* imageY) const;
+	void UpdateTransform(void);
+	void PanBy(float dx, float dy);
+	BOOL CanPan(void) const;
+	float GetScale(void) const { return m_scale; }
 	void ChangeRatio(float ratio);
 	void LoadTexture(unsigned char* rgba);
 	void LoadSegmentTexture(unsigned char* segment);
