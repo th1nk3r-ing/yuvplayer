@@ -68,8 +68,6 @@ protected:
 	BOOL loaded[2];	
 	unsigned int texture[2];
 
-	float ratio;
-
 	DECLARE_MESSAGE_MAP()
 	HGLRC m_hRC;
 
@@ -109,7 +107,6 @@ public:
 	void UpdateTransform(void);
 	void PanBy(float dx, float dy);
 	BOOL CanPan(void) const;
-	float GetScale(void) const { return m_scale; }
 	void ChangeRatio(float ratio);
 	void LoadTexture(unsigned char* rgba);
 	void LoadSegmentTexture(unsigned char* segment);

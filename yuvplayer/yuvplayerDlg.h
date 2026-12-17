@@ -124,6 +124,7 @@ private:
 	int segment_option;
 
 	float ratio;
+	float m_minZoom;
 	BOOL m_fitToWindow;
 	BOOL m_forceRealloc;
 
@@ -156,7 +157,7 @@ private:
 
 	CSizeDialog* customDlg;
 
-	void Resize(int width, int height);
+	void Resize(int imageWidth, int imageHeight);
 	void GetWorkArea(CRect& rect);
 	void ApplyZoom(float scale, BOOL fit, const CPoint* screenAnchor = NULL);
 	void ZoomStep(BOOL zoomIn);

@@ -52,7 +52,6 @@ COpenGLView::COpenGLView()
 	t_width = 0;
 	t_height = 0;
 
-	ratio = 1.0;
 	m_scale = 1.0f;
 	m_offsetX = 0.0f;
 	m_offsetY = 0.0f;
@@ -167,7 +166,7 @@ BOOL COpenGLView::PreCreateWindow(CREATESTRUCT& cs)
 {
 
        // TODO: Modify the Window class or styles here by modifying
-       cs.style |= WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CS_OWNDC | CS_DBLCLKS;
+       cs.style |= WS_CLIPSIBLINGS | WS_CLIPCHILDREN | CS_OWNDC;
 
        return CView::PreCreateWindow(cs);
 
@@ -275,27 +274,31 @@ void COpenGLView::UpdateTransform(void)
 	float drawW = width * m_scale;
 	float drawH = height * m_scale;
 
-	if (drawW <= viewW) {
-		// Image fits horizontally: center it
-		m_offsetX = floorf((viewW - drawW) * 0.5f + 0.5f);
-	} else {
-		// Larger than the view: clamp pan so all edges remain reachable
-		if (m_offsetX > 0.0f) m_offsetX = 0.0f;
-		if (m_offsetX < viewW - drawW) m_offsetX = viewW - drawW;
-		m_offsetX = floorf(m_offsetX + 0.5f);
-		if (m_offsetX > 0.0f) m_offsetX = 0.0f;
-		if (m_offsetX < viewW - drawW) m_offsetX = viewW - drawW;
+	// Smaller images may be positioned inside the view so cursor-anchored zoom offsets survive; SetParam centers on load/resize/Fit.
+	// Integer bounds lie inside the continuous range, so rounding after clamping cannot escape it.
+	float minX = viewW - drawW;
+	float maxX = 0.0f;
+	if (minX > 0.0f) {
+		maxX = minX;
+		minX = 0.0f;
 	}
+	float loX = ceilf(minX);
+	float hiX = floorf(maxX);
+	if (m_offsetX < loX) m_offsetX = loX;
+	if (m_offsetX > hiX) m_offsetX = hiX;
+	m_offsetX = floorf(m_offsetX + 0.5f);
 
-	if (drawH <= viewH) {
-		m_offsetY = floorf((viewH - drawH) * 0.5f + 0.5f);
-	} else {
-		if (m_offsetY > 0.0f) m_offsetY = 0.0f;
-		if (m_offsetY < viewH - drawH) m_offsetY = viewH - drawH;
-		m_offsetY = floorf(m_offsetY + 0.5f);
-		if (m_offsetY > 0.0f) m_offsetY = 0.0f;
-		if (m_offsetY < viewH - drawH) m_offsetY = viewH - drawH;
+	float minY = viewH - drawH;
+	float maxY = 0.0f;
+	if (minY > 0.0f) {
+		maxY = minY;
+		minY = 0.0f;
 	}
+	float loY = ceilf(minY);
+	float hiY = floorf(maxY);
+	if (m_offsetY < loY) m_offsetY = loY;
+	if (m_offsetY > hiY) m_offsetY = hiY;
+	m_offsetY = floorf(m_offsetY + 0.5f);
 }
 
 void COpenGLView::SetParam(int imageWidth, int imageHeight, int texWidth, int texHeight, float scale)
@@ -312,7 +315,7 @@ void COpenGLView::SetParam(int imageWidth, int imageHeight, int texWidth, int te
 	t_width = texWidth;
 	t_height = texHeight;
 
-	m_scale = (scale > 0.0f) ? scale : 1.0f;
+	m_scale = scale;
 	if (m_dragging) {
 		m_dragging = FALSE;
 		if (::GetCapture() == m_hWnd)
@@ -331,7 +334,7 @@ void COpenGLView::SetParam(int imageWidth, int imageHeight, int texWidth, int te
 
 void COpenGLView::SetScaleAt(float scale, float imageX, float imageY, int viewX, int viewY)
 {
-	m_scale = (scale > 0.0f) ? scale : 1.0f;
+	m_scale = scale;
 	m_offsetX = (float)viewX - imageX * m_scale;
 	m_offsetY = (float)viewY - imageY * m_scale;
 
@@ -341,13 +344,8 @@ void COpenGLView::SetScaleAt(float scale, float imageX, float imageY, int viewX,
 
 void COpenGLView::ViewToImage(int viewX, int viewY, float* imageX, float* imageY) const
 {
-	if (m_scale <= 0.0f) {
-		if (imageX) *imageX = 0.0f;
-		if (imageY) *imageY = 0.0f;
-		return;
-	}
-	if (imageX) *imageX = ((float)viewX - m_offsetX) / m_scale;
-	if (imageY) *imageY = ((float)viewY - m_offsetY) / m_scale;
+	*imageX = ((float)viewX - m_offsetX) / m_scale;
+	*imageY = ((float)viewY - m_offsetY) / m_scale;
 }
 
 BOOL COpenGLView::CanPan(void) const
@@ -471,19 +469,15 @@ void COpenGLView::OnMouseMove(UINT nFlags, CPoint point)
 				imgY = m_imageHeight - 1 - imgY;
 
 			// 64-bit: imgY*t_width*4 overflows int for images wider/taller than
-			// ~16384, which would make the bounds check below accept a bad index.
+			// ~16384, which would produce a wrong pixel index.
 			__int64 idx = ((__int64)imgY * t_width + imgX) * 4;
-			if (idx + 2 < im_pixels * 4) {
-				wchar_t buf[256];
-				// Compact format: "filename (x,y) [R,G,B]"
-				// _snwprintf_s with _TRUNCATE bounds the output to buf: m_savedTitle
-				// can hold a long path, which would overflow the old wsprintf().
-				_snwprintf_s(buf, _countof(buf), _TRUNCATE,
-					L"%s (%d,%d) [%d,%d,%d]",
-					m_savedTitle, imgX, imgY, im[idx], im[idx + 1], im[idx + 2]);
-				CWnd* parent = GetParent();
-				if (parent) parent->SetWindowText(buf);
-			}
+			wchar_t buf[256];
+			// _TRUNCATE bounds the output to buf; m_savedTitle may hold a long path.
+			_snwprintf_s(buf, _countof(buf), _TRUNCATE,
+				L"%s (%d,%d) [%d,%d,%d]",
+				m_savedTitle, imgX, imgY, im[idx], im[idx + 1], im[idx + 2]);
+			CWnd* parent = GetParent();
+			if (parent) parent->SetWindowText(buf);
 		}
 		else if (m_savedTitle[0] != L'\0') {
 			// Outside image (letterbox margin): restore the normal title
